@@ -35,6 +35,9 @@ jobs:
       - name: Validate Cloudflare Worker syntax
         run: node --check worker.js
 
+      - name: Test airport discovery fallbacks
+        run: node --test tests/worker-airports.test.cjs
+
       - name: Smoke-test Preview search APIs
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/feature/advanced-search-navigation'
         shell: bash
