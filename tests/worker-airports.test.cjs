@@ -33,7 +33,9 @@ const airportCsv = [
   '3,OERK,large_airport,"King Khalid International Airport",24.9576,46.6988,SA,RUH,yes',
   '4,OEJN,large_airport,"King Abdulaziz International Airport",21.6796,39.1565,SA,JED,yes',
   '5,TEST,large_airport,"Unscheduled Airport",30.1,31.2,EG,TST,no'
-].join("\n");
+].join("\n") + "\n" + Array.from({ length: 30 }, (_, index) =>
+  `\u0024{index + 6},IGNORED\u0024{index},small_airport,"Unused Test Airport \u0024{index}",0,0,ZZ,,no`
+).join("\n");
 
 function mockFetch(overpassElements) {
   return async url => {
@@ -51,7 +53,6 @@ test("uses OurAirports when Overpass returns HTTP 200 with no IATA-tagged airpor
   const lookup = loadAirportLookup(mockFetch([]));
   const airports = await lookup(30.0444, 31.2357, {});
 
-  console.log("airport fallback test result:", airports);
   assert.ok(airports.some(airport => airport.iataCode === "CAI"));
   assert.ok(airports.some(airport => airport.iataCode === "HBE"));
   assert.ok(!airports.some(airport => airport.iataCode === "JED"));
@@ -69,7 +70,6 @@ test("supplements incomplete Overpass results and deduplicates IATA codes", asyn
   const lookup = loadAirportLookup(mockFetch(overpassElements));
   const airports = await lookup(30.0444, 31.2357, {});
 
-  console.log("airport supplement test result:", airports);
   assert.equal(airports.filter(airport => airport.iataCode === "CAI").length, 1);
   assert.ok(airports.some(airport => airport.iataCode === "HBE"));
   for (let index = 1; index < airports.length; index++) {
