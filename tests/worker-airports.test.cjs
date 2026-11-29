@@ -10,7 +10,7 @@ const workerSource = readFileSync(path.join(__dirname, "..", "worker.js"), "utf8
 function loadAirportLookup(fetchMock) {
   const sandbox = {
     fetch: fetchMock,
-    console: { info() {}, warn() {}, error() {} },
+    console,
     URL,
     AbortSignal,
     Response,
@@ -51,6 +51,7 @@ test("uses OurAirports when Overpass returns HTTP 200 with no IATA-tagged airpor
   const lookup = loadAirportLookup(mockFetch([]));
   const airports = await lookup(30.0444, 31.2357, {});
 
+  console.log("airport fallback test result:", airports);
   assert.ok(airports.some(airport => airport.iataCode === "CAI"));
   assert.ok(airports.some(airport => airport.iataCode === "HBE"));
   assert.ok(!airports.some(airport => airport.iataCode === "JED"));
@@ -68,6 +69,7 @@ test("supplements incomplete Overpass results and deduplicates IATA codes", asyn
   const lookup = loadAirportLookup(mockFetch(overpassElements));
   const airports = await lookup(30.0444, 31.2357, {});
 
+  console.log("airport supplement test result:", airports);
   assert.equal(airports.filter(airport => airport.iataCode === "CAI").length, 1);
   assert.ok(airports.some(airport => airport.iataCode === "HBE"));
   for (let index = 1; index < airports.length; index++) {
