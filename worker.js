@@ -185,7 +185,10 @@ async function findAirportsFromOurAirports(latitude, longitude, env) {
       distanceMeters: Math.round(haversineMeters(latitude, longitude, airportLatitude, airportLongitude))
     });
   }
-  return airports.sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 3);
+  return airports
+    .filter(airport => airport.distanceMeters <= 500000)
+    .sort((a, b) => a.distanceMeters - b.distanceMeters)
+    .slice(0, 3);
 }
 
 async function findNearbyOpenAirportsUncached(latitude, longitude, env) {
@@ -222,7 +225,7 @@ async function findNearbyOpenAirportsUncached(latitude, longitude, env) {
     }
   }
   const seen = new Set();
-  return elements.map(item => {
+  const osmAirports = elements.map(item => {
     const tags = item.tags || {};
     const iataCode = String(tags.iata || tags["iata:code"] || "").trim().toUpperCase();
     const latitudeValue = Number(item.lat ?? item.center?.lat);
@@ -238,7 +241,30 @@ async function findNearbyOpenAirportsUncached(latitude, longitude, env) {
       longitude: longitudeValue,
       distanceMeters: Math.round(haversineMeters(latitude, longitude, latitudeValue, longitudeValue))
     };
-  }).filter(Boolean).sort((a, b) => a.distanceMeters - b.distanceMeters).slice(0, 3);
+  }).filter(Boolean).sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+  // Overpass can return HTTP 200 with an empty/incomplete result (for example,
+  // when airport IATA tags are missing). Supplement it with the maintained
+  // OurAirports catalogue instead of treating that response as authoritative.
+  if (osmAirports.length >= 3) return osmAirports.slice(0, 3);
+  try {
+    const catalogAirports = await findAirportsFromOurAirports(latitude, longitude, env);
+    const merged = new Map();
+    for (const airport of [...osmAirports, ...catalogAirports]) {
+      const current = merged.get(airport.iataCode);
+      if (!current || airport.distanceMeters < current.distanceMeters) {
+        merged.set(airport.iataCode, airport);
+      }
+    }
+    const results = [...merged.values()]
+      .sort((a, b) => a.distanceMeters - b.distanceMeters)
+      .slice(0, 3);
+    if (results.length) return results;
+  } catch (catalogError) {
+    console.warn("[HorusFlights] OurAirports catalogue supplement failed", String(catalogError?.message || catalogError).slice(0, 140));
+  }
+
+  return osmAirports.slice(0, 3);
 }
 
 async function findNearbyOpenAirports(latitude, longitude, env) {
