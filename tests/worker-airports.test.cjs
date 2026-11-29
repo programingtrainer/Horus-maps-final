@@ -1,9 +1,10 @@
 const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
+const path = require("node:path");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const workerSource = readFileSync(new URL("../worker.js", import.meta.url), "utf8")
+const workerSource = readFileSync(path.join(__dirname, "..", "worker.js"), "utf8")
   .replace("export default {", "globalThis.__worker = {");
 
 function loadAirportLookup(fetchMock) {
@@ -69,8 +70,7 @@ test("supplements incomplete Overpass results and deduplicates IATA codes", asyn
 
   assert.equal(airports.filter(airport => airport.iataCode === "CAI").length, 1);
   assert.ok(airports.some(airport => airport.iataCode === "HBE"));
-  assert.deepEqual(
-    airports.map(airport => airport.iataCode),
-    [...airports].sort((a, b) => a.distanceMeters - b.distanceMeters).map(airport => airport.iataCode)
-  );
+  for (let index = 1; index < airports.length; index++) {
+    assert.ok(airports[index - 1].distanceMeters <= airports[index].distanceMeters);
+  }
 });
