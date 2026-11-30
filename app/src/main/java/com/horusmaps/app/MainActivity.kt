@@ -759,6 +759,9 @@ class MainActivity : ComponentActivity() {
                 var selectedSearchCategory by remember { mutableStateOf<HorusSearchCategory?>(null) }
                 var geographySearchResults by remember { mutableStateOf<List<HorusGeoSearchResult>>(emptyList()) }
                 var nearbySearchResults by remember { mutableStateOf<List<HorusNearbyPlace>>(emptyList()) }
+                var aircraftSearchResults by remember { mutableStateOf<List<HorusAircraft>>(emptyList()) }
+                var aircraftSearchActive by remember { mutableStateOf(false) }
+                var aircraftMarkers by remember { mutableStateOf<List<Marker>>(emptyList()) }
                 var navigationDestination by remember { mutableStateOf<HorusNavigationDestination?>(null) }
                 var intercityFinalDestination by remember { mutableStateOf<HorusNavigationDestination?>(null) }
                 var intercityArrivalStation by remember { mutableStateOf<HorusTransitStation?>(null) }
@@ -1105,8 +1108,98 @@ class MainActivity : ComponentActivity() {
                     else locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                 }
 
+                fun clearAircraftMarkers() {
+                    val map = mapLibreMap
+                    aircraftMarkers.forEach { marker -> runCatching { map?.removeAnnotation(marker) } }
+                    aircraftMarkers = emptyList()
+                }
+
+                fun searchNearbyAircraft() {
+                    activeSearchJob?.cancel()
+                    searchGeneration += 1
+                    val requestGeneration = searchGeneration
+                    val map = mapLibreMap
+                    if (map == null) {
+                        searchError = "الخريطة ما زالت تُحمّل. حاول بعد لحظات."
+                        return
+                    }
+                    val location = bestKnownLocation(map)
+                    if (location == null) {
+                        val fine = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        val coarse = ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        if (!fine && !coarse) {
+                            searchError = "اسمح لـ HorusMaps باستخدام موقعك للبحث عن الطائرات القريبة."
+                            locationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        } else {
+                            searchError = "لم نتمكن من تحديد موقعك. تأكد من تشغيل GPS وحاول مجددًا."
+                            centerOnCurrentLocation(map)
+                        }
+                        return
+                    }
+
+                    clearAircraftMarkers()
+                    selectedSearchCategory = null
+                    aircraftSearchActive = true
+                    aircraftSearchResults = emptyList()
+                    geographySearchResults = emptyList()
+                    nearbySearchResults = emptyList()
+                    searchQuery = ""
+                    searchExpanded = true
+                    searchHasRun = true
+                    searchLoading = true
+                    searchError = null
+                    activeSearchJob = accountScope.launch {
+                        try {
+                            val results = HorusMapSearchApi.searchNearbyAircraft(
+                                location.latitude,
+                                location.longitude,
+                                25
+                            )
+                            if (requestGeneration != searchGeneration) return@launch
+                            aircraftSearchResults = results
+                            aircraftMarkers = results.take(60).mapNotNull { aircraft ->
+                                runCatching {
+                                    val title = aircraft.callsign.ifBlank {
+                                        aircraft.registration.ifBlank { aircraft.icao24.uppercase(Locale.ROOT) }
+                                    }
+                                    val details = listOf(
+                                        aircraft.aircraftType,
+                                        aircraft.altitudeFeet?.let { "$it ft" },
+                                        aircraft.speedKmh?.let { "$it km/h" },
+                                        if (aircraft.onGround) "On ground" else "Airborne"
+                                    ).filter { !it.isNullOrBlank() }.joinToString(" • ")
+                                    map.addMarker(
+                                        MarkerOptions()
+                                            .position(LatLng(aircraft.latitude, aircraft.longitude))
+                                            .title(title)
+                                            .snippet(details)
+                                    )
+                                }.getOrNull()
+                            }
+                            if (results.isEmpty()) {
+                                searchError = "لم يتم رصد طائرات ضمن نطاق 25 ميلًا بحريًا. قد تختلف التغطية حسب أجهزة ADS-B القريبة."
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            if (requestGeneration == searchGeneration) {
+                                searchError = error.message?.takeIf { it.isNotBlank() }
+                                    ?: "تعذر جلب مواقع الطائرات حاليًا."
+                            }
+                        } finally {
+                            if (requestGeneration == searchGeneration) {
+                                searchLoading = false
+                                activeSearchJob = null
+                            }
+                        }
+                    }
+                }
+
                 fun runMapSearch() {
                     activeSearchJob?.cancel()
+                    aircraftSearchActive = false
+                    aircraftSearchResults = emptyList()
+                    clearAircraftMarkers()
                     searchGeneration += 1
                     val requestGeneration = searchGeneration
                     val rawQuery = searchQuery.trim()
@@ -1844,6 +1937,11 @@ class MainActivity : ComponentActivity() {
                         HorusMapSearchPanel(
                             query = searchQuery,
                             onQueryChange = { value ->
+                                if (aircraftSearchActive) {
+                                    aircraftSearchActive = false
+                                    aircraftSearchResults = emptyList()
+                                    clearAircraftMarkers()
+                                }
                                 searchQuery = value
                                 searchHasRun = false
                                 searchError = null
@@ -1856,7 +1954,12 @@ class MainActivity : ComponentActivity() {
                             selectedCategory = selectedSearchCategory,
                             geographyResults = geographySearchResults,
                             nearbyResults = nearbySearchResults,
+                            aircraftResults = aircraftSearchResults,
+                            aircraftSearchActive = aircraftSearchActive,
                             onCategorySelected = { category ->
+                                aircraftSearchActive = false
+                                aircraftSearchResults = emptyList()
+                                clearAircraftMarkers()
                                 selectedSearchCategory = category
                                 searchQuery = ""
                                 searchHasRun = false
@@ -1866,9 +1969,26 @@ class MainActivity : ComponentActivity() {
                                 searchExpanded = true
                             },
                             onSearch = { runMapSearch() },
+                            onSearchAircraft = { searchNearbyAircraft() },
                             onSelectGeography = { selectGeographyResult(it) },
                             onSelectPlace = { selectNearbyResult(it) },
+                            onSelectAircraft = { aircraft ->
+                                mapLibreMap?.animateCamera(
+                                    CameraUpdateFactory.newLatLngZoom(
+                                        LatLng(aircraft.latitude, aircraft.longitude),
+                                        8.5
+                                    ),
+                                    700
+                                )
+                                aircraftMarkers.firstOrNull { marker ->
+                                    marker.position.latitude == aircraft.latitude &&
+                                        marker.position.longitude == aircraft.longitude
+                                }?.let { marker -> runCatching { mapLibreMap?.selectMarker(marker) } }
+                            },
                             onClose = {
+                                aircraftSearchActive = false
+                                aircraftSearchResults = emptyList()
+                                clearAircraftMarkers()
                                 searchExpanded = false
                                 searchQuery = ""
                                 searchHasRun = false
