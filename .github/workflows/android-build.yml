@@ -38,6 +38,9 @@ jobs:
       - name: Test airport discovery fallbacks
         run: node --test tests/worker-airports.test.cjs
 
+      - name: Test open ADS-B aircraft source
+        run: node --test tests/worker-aircraft.test.cjs
+
       - name: Smoke-test Preview search APIs
         if: github.event_name == 'pull_request' || github.ref == 'refs/heads/feature/advanced-search-navigation'
         shell: bash
