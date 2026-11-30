@@ -283,9 +283,13 @@ async function findNearbyAircraftFromAdsbLol(latitude, longitude, radiusNm = 25)
   if (!Array.isArray(payload.ac)) throw new Error("ADSB.lol returned an invalid aircraft payload");
 
   return payload.ac.map(item => {
+    if (item.lat === null || item.lat === undefined || item.lon === null || item.lon === undefined ||
+        String(item.lat).trim() === "" || String(item.lon).trim() === "") return null;
     const aircraftLatitude = Number(item.lat);
     const aircraftLongitude = Number(item.lon);
-    if (!Number.isFinite(aircraftLatitude) || !Number.isFinite(aircraftLongitude)) return null;
+    if (!Number.isFinite(aircraftLatitude) || !Number.isFinite(aircraftLongitude) ||
+        aircraftLatitude < -90 || aircraftLatitude > 90 ||
+        aircraftLongitude < -180 || aircraftLongitude > 180) return null;
     const altitudeIsGround = String(item.alt_baro || "").toLowerCase() === "ground";
     const altitudeFeet = altitudeIsGround ? null : Number(item.alt_baro);
     const speedKnots = Number(item.gs);
