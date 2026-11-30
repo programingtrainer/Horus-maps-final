@@ -167,6 +167,15 @@ fun HorusMapSearchPanel(
                         label = { Text("الطائرات القريبة (ADS-B)", fontSize = 10.sp, maxLines = 1) }
                     )
 
+                    if (aircraftSearchActive) {
+                        Text(
+                            "المصدر: ADSB.lol • بيانات مواقع الطائرات عبر ADS-B • ترخيص ODbL 1.0",
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            color = Color(0xFF667085),
+                            fontSize = 9.sp
+                        )
+                    }
+
                     if (!error.isNullOrBlank()) {
                         Text(
                             error,
