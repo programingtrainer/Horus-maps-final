@@ -267,6 +267,51 @@ async function findNearbyOpenAirportsUncached(latitude, longitude, env) {
   return osmAirports.slice(0, 3);
 }
 
+async function findNearbyAircraftFromAdsbLol(latitude, longitude, radiusNm = 25) {
+  const radius = Math.max(5, Math.min(100, Math.round(Number(radiusNm) || 25)));
+  const target = new URL("https://api.adsb.lol/v2/point/" +
+    encodeURIComponent(latitude) + "/" + encodeURIComponent(longitude) + "/" + radius);
+  const response = await fetch(target.toString(), {
+    headers: {
+      "User-Agent": SEARCH_USER_AGENT,
+      "Accept": "application/json"
+    },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) throw new Error("ADSB.lol aircraft lookup HTTP " + response.status);
+  const payload = await response.json();
+  if (!Array.isArray(payload.ac)) throw new Error("ADSB.lol returned an invalid aircraft payload");
+
+  return payload.ac.map(item => {
+    const aircraftLatitude = Number(item.lat);
+    const aircraftLongitude = Number(item.lon);
+    if (!Number.isFinite(aircraftLatitude) || !Number.isFinite(aircraftLongitude)) return null;
+    const altitudeIsGround = String(item.alt_baro || "").toLowerCase() === "ground";
+    const altitudeFeet = altitudeIsGround ? null : Number(item.alt_baro);
+    const speedKnots = Number(item.gs);
+    const trackDegrees = Number(item.track);
+    const secondsSinceSeen = Number(item.seen);
+    return {
+      icao24: String(item.hex || "").trim().toLowerCase(),
+      callsign: String(item.flight || "").trim(),
+      registration: String(item.r || "").trim(),
+      aircraftType: String(item.t || "").trim(),
+      latitude: aircraftLatitude,
+      longitude: aircraftLongitude,
+      altitudeFeet: Number.isFinite(altitudeFeet) ? altitudeFeet : null,
+      onGround: altitudeIsGround,
+      speedKnots: Number.isFinite(speedKnots) ? speedKnots : null,
+      speedKmh: Number.isFinite(speedKnots) ? Math.round(speedKnots * 1.852) : null,
+      trackDegrees: Number.isFinite(trackDegrees) ? trackDegrees : null,
+      squawk: String(item.squawk || ""),
+      secondsSinceSeen: Number.isFinite(secondsSinceSeen) ? secondsSinceSeen : null,
+      distanceMeters: Math.round(haversineMeters(latitude, longitude, aircraftLatitude, aircraftLongitude))
+    };
+  }).filter(Boolean)
+    .sort((a, b) => a.distanceMeters - b.distanceMeters)
+    .slice(0, 300);
+}
+
 async function findNearbyOpenAirports(latitude, longitude, env) {
   const key = "horus:airport-nearby:v2:" + latitude.toFixed(2) + ":" + longitude.toFixed(2);
   if (env.HORUS_MAPS_CONFIG) {
@@ -1991,6 +2036,42 @@ export default {
         console.error("[HorusTransit] Search failed", String(error?.message || error).slice(0, 160));
         return json({ ok: false, error: "تعذر البحث في جداول القطارات الآن. حاول مرة أخرى." }, 503);
       }
+    }
+
+    if (url.pathname === "/v1/search/aircraft" && request.method === "GET") {
+      const latitude = validCoordinate(url.searchParams.get("lat"), -90, 90);
+      const longitude = validCoordinate(url.searchParams.get("lon"), -180, 180);
+      const radiusInput = Number(url.searchParams.get("radiusNm") || 25);
+      const radiusNm = Number.isFinite(radiusInput) ? Math.max(5, Math.min(100, Math.round(radiusInput))) : 25;
+      if (latitude === null || longitude === null) {
+        return json({ ok: false, error: "إحداثيات الموقع غير صالحة." }, 400);
+      }
+      const cacheKey = "horus:aircraft:adsblol:v1:" +
+        latitude.toFixed(2) + ":" + longitude.toFixed(2) + ":" + radiusNm;
+      return cachedJson(env, cacheKey, 10, async () => {
+        try {
+          const aircraft = await findNearbyAircraftFromAdsbLol(latitude, longitude, radiusNm);
+          return json({
+            ok: true,
+            provider: "ADSB.lol",
+            dataType: "live_adsb_positions",
+            license: "ODbL-1.0",
+            attribution: "Live aircraft positions: ADSB.lol",
+            radiusNm,
+            count: aircraft.length,
+            observedAt: new Date().toISOString(),
+            aircraft,
+            message: "هذه مواقع طائرات مرصودة عبر ADS-B وليست جداول رحلات أو مواعيد إقلاع ووصول."
+          });
+        } catch (error) {
+          console.warn("[HorusAircraft] ADSB.lol lookup failed", String(error?.message || error).slice(0, 140));
+          return json({
+            ok: false,
+            provider: "ADSB.lol",
+            error: "تعذر جلب مواقع الطائرات الحية حاليًا. حاول مرة أخرى لاحقًا."
+          }, 503);
+        }
+      });
     }
 
     if (url.pathname === "/v1/search/airports" && request.method === "POST") {
