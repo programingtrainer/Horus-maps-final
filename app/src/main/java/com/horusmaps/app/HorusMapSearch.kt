@@ -144,6 +144,21 @@ data class HorusAirport(
     val distanceMeters: Int
 )
 
+data class HorusAircraft(
+    val icao24: String,
+    val callsign: String,
+    val registration: String,
+    val aircraftType: String,
+    val latitude: Double,
+    val longitude: Double,
+    val altitudeFeet: Int?,
+    val onGround: Boolean,
+    val speedKmh: Int?,
+    val trackDegrees: Int?,
+    val secondsSinceSeen: Int?,
+    val distanceMeters: Int
+)
+
 data class HorusPriceOffer(
     val price: Double,
     val currency: String,
@@ -420,6 +435,54 @@ object HorusMapSearchApi {
             originStations = originStations,
             destinationStations = destinationStations
         )
+    }
+
+    suspend fun searchNearbyAircraft(
+        latitude: Double,
+        longitude: Double,
+        radiusNm: Int = 25
+    ): List<HorusAircraft> = withContext(Dispatchers.IO) {
+        require(latitude in -90.0..90.0 && longitude in -180.0..180.0) {
+            "إحداثيات الموقع غير صالحة."
+        }
+        val safeRadius = radiusNm.coerceIn(5, 100)
+        val root = JSONObject(
+            get("$BASE_URL/aircraft?lat=$latitude&lon=$longitude&radiusNm=$safeRadius")
+        )
+        if (!root.optBoolean("ok")) {
+            throw IllegalStateException(root.optString("error", "تعذر جلب مواقع الطائرات حاليًا."))
+        }
+        val aircraft = root.optJSONArray("aircraft") ?: JSONArray()
+        buildList {
+            for (index in 0 until aircraft.length()) {
+                val item = aircraft.optJSONObject(index) ?: continue
+                val aircraftLatitude = item.optDouble("latitude", Double.NaN)
+                val aircraftLongitude = item.optDouble("longitude", Double.NaN)
+                if (!aircraftLatitude.isFinite() || !aircraftLongitude.isFinite() ||
+                    aircraftLatitude !in -90.0..90.0 || aircraftLongitude !in -180.0..180.0
+                ) continue
+                val altitude = if (item.isNull("altitudeFeet")) null else item.optInt("altitudeFeet")
+                val speed = if (item.isNull("speedKmh")) null else item.optInt("speedKmh")
+                val track = if (item.isNull("trackDegrees")) null else item.optInt("trackDegrees")
+                val seen = if (item.isNull("secondsSinceSeen")) null else item.optInt("secondsSinceSeen")
+                add(
+                    HorusAircraft(
+                        icao24 = item.optString("icao24"),
+                        callsign = item.optString("callsign").trim(),
+                        registration = item.optString("registration").trim(),
+                        aircraftType = item.optString("aircraftType").trim(),
+                        latitude = aircraftLatitude,
+                        longitude = aircraftLongitude,
+                        altitudeFeet = altitude,
+                        onGround = item.optBoolean("onGround"),
+                        speedKmh = speed,
+                        trackDegrees = track,
+                        secondsSinceSeen = seen,
+                        distanceMeters = item.optInt("distanceMeters").coerceAtLeast(0)
+                    )
+                )
+            }
+        }.sortedBy { it.distanceMeters }
     }
 
     suspend fun searchFlights(
