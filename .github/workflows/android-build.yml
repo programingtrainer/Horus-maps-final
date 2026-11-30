@@ -68,6 +68,19 @@ jobs:
             throw new Error("Flight search validation contract failed: HTTP " + flightValidationResponse.status);
           }
 
+          const aircraftResponse = await fetch(
+            base + "/v1/search/aircraft?lat=24.7136&lon=46.6753&radiusNm=25",
+            { signal: AbortSignal.timeout(25000) }
+          );
+          const aircraft = await aircraftResponse.json();
+          const aircraftContractValid =
+            (aircraftResponse.status === 200 && aircraft.ok === true && Array.isArray(aircraft.aircraft)) ||
+            (aircraftResponse.status === 503 && aircraft.ok === false &&
+              aircraft.provider === "ADSB.lol" && typeof aircraft.error === "string");
+          if (!aircraftContractValid) {
+            throw new Error("Live aircraft endpoint contract failed: HTTP " + aircraftResponse.status);
+          }
+
           const airportsResponse = await fetch(base + "/v1/search/airports", {
             method: "POST",
             headers: { "Content-Type": "application/json", "Accept": "application/json" },
