@@ -1980,10 +1980,6 @@ class MainActivity : ComponentActivity() {
                                     ),
                                     700
                                 )
-                                aircraftMarkers.firstOrNull { marker ->
-                                    marker.position.latitude == aircraft.latitude &&
-                                        marker.position.longitude == aircraft.longitude
-                                }?.let { marker -> runCatching { mapLibreMap?.selectMarker(marker) } }
                             },
                             onClose = {
                                 aircraftSearchActive = false
