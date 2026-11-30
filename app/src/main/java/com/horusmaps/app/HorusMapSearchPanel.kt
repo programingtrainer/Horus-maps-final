@@ -62,10 +62,14 @@ fun HorusMapSearchPanel(
     selectedCategory: HorusSearchCategory?,
     geographyResults: List<HorusGeoSearchResult>,
     nearbyResults: List<HorusNearbyPlace>,
+    aircraftResults: List<HorusAircraft>,
+    aircraftSearchActive: Boolean,
     onCategorySelected: (HorusSearchCategory?) -> Unit,
     onSearch: () -> Unit,
+    onSearchAircraft: () -> Unit,
     onSelectGeography: (HorusGeoSearchResult) -> Unit,
     onSelectPlace: (HorusNearbyPlace) -> Unit,
+    onSelectAircraft: (HorusAircraft) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -157,6 +161,12 @@ fun HorusMapSearchPanel(
                         }
                     }
 
+                    ElevatedFilterChip(
+                        selected = aircraftSearchActive,
+                        onClick = onSearchAircraft,
+                        label = { Text("الطائرات القريبة (ADS-B)", fontSize = 10.sp, maxLines = 1) }
+                    )
+
                     if (!error.isNullOrBlank()) {
                         Text(
                             error,
@@ -184,11 +194,39 @@ fun HorusMapSearchPanel(
                         )
                     }
 
+                    if (aircraftSearchActive && hasSearched && !loading && aircraftResults.isEmpty() && error.isNullOrBlank()) {
+                        Text(
+                            "لم يتم رصد طائرات ضمن النطاق الحالي. قد تتغير النتائج حسب تغطية أجهزة ADS-B.",
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            color = Color(0xFF667085),
+                            fontSize = 11.sp
+                        )
+                    }
+
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 270.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (selectedCategory == null) {
+                        if (aircraftSearchActive) {
+                            items(aircraftResults, key = { it.icao24 }) { aircraft ->
+                                val title = aircraft.callsign.ifBlank {
+                                    aircraft.registration.ifBlank { aircraft.icao24.uppercase() }
+                                }
+                                val details = buildList {
+                                    aircraft.aircraftType.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    aircraft.altitudeFeet?.let { add("ارتفاع ${String.format(java.util.Locale.US, "%,d", it)} قدم") }
+                                    aircraft.speedKmh?.let { add("$it كم/س") }
+                                    add(if (aircraft.onGround) "على الأرض" else "في الجو")
+                                    aircraft.secondsSinceSeen?.let { add("آخر رصد منذ $it ث") }
+                                }.joinToString(" • ")
+                                SearchResultRow(
+                                    title = title,
+                                    subtitle = details,
+                                    trailing = formatDistance(aircraft.distanceMeters),
+                                    onClick = { onSelectAircraft(aircraft) }
+                                )
+                            }
+                        } else if (selectedCategory == null) {
                             items(geographyResults, key = { it.id }) { result ->
                                 SearchResultRow(
                                     title = result.name,
