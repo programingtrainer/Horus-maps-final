@@ -31,7 +31,9 @@ function json(data, status = 200, origin = "*") {
   });
 }
 
-function isValidTronAddress(value) {
+// This checks the Base58 address shape only. Checksum and on-chain ownership
+// verification are mandatory before configuring a live receiving address.
+function hasTronAddressShape(value) {
   return typeof value === "string" && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(value);
 }
 
@@ -69,10 +71,10 @@ export default {
       const receiveAddress = String(env.HORUSPAY_TRON_RECEIVE_ADDRESS || "").trim();
       const methods = [];
 
-      if (isValidTronAddress(receiveAddress)) {
+      if (hasTronAddressShape(receiveAddress)) {
         methods.push({
           ...USDT_TRON,
-          status: "available_for_integration",
+          status: "configured_not_live",
           receiveAddress
         });
       }
@@ -81,7 +83,7 @@ export default {
         ok: true,
         methods,
         planned: FUTURE_METHODS,
-        note: "A listed method is not proof that invoice processing or automatic payment verification is live."
+        note: "Address shape is checked only. Live payments remain disabled until checksum, ownership, invoice allocation, and on-chain verification are implemented."
       }, 200, origin);
     }
 
