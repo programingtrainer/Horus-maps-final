@@ -11,6 +11,18 @@ HorusPay is the payment service for the Horus ecosystem. It is isolated from the
 - Company receiving wallet: configure through the private Worker secret `HORUSPAY_TRON_RECEIVE_ADDRESS`; never commit it to this repository.
 - The Worker now performs Base58Check checksum validation before listing the configured address. This does not prove wallet ownership or control.
 
+## Cloudflare environment
+
+- Worker: `horuspay-api`
+- Worker URL: `https://horuspay-api.horus-egypt-company.workers.dev`
+- Dedicated D1 database: `horuspay-db` (APAC)
+- D1 database ID: `722d10d7-7aff-4e73-96c3-2316c1c585f4`
+- D1 schema has been applied and verified.
+- `HORUSPAY_TRON_RECEIVE_ADDRESS` is configured as a Worker secret.
+- `HORUSPAY_ALLOWED_ORIGIN` is intentionally unset until the approved HorusMaps client origin is confirmed.
+
+The Worker is deployed, but the payment system is not live: invoice creation and chain monitoring remain disabled.
+
 ## Current foundation milestone
 
 - `GET /health` reports service state.
