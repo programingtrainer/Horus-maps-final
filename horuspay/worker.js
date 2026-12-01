@@ -82,7 +82,7 @@ async function stableEventIndex(transfer) {
   return ((digest[0] * 0x1000000) + (digest[1] << 16) + (digest[2] << 8) + digest[3]) >>> 0;
 }
 
-async function recordConfirmedWalletTransfers(env) {
+export async function recordConfirmedWalletTransfers(env) {
   const receiveAddress = String(env.HORUSPAY_TRON_RECEIVE_ADDRESS || "").trim();
   if (!env.HORUSPAY_DB || !env.TRONGRID_API_KEY || !receiveAddress) {
     throw new Error("CHAIN_MONITOR_CONFIGURATION_MISSING");
@@ -91,99 +91,155 @@ async function recordConfirmedWalletTransfers(env) {
     throw new Error("RECEIVE_ADDRESS_INVALID");
   }
 
+  const syncState = await env.HORUSPAY_DB.prepare(
+    "SELECT pagination_fingerprint FROM chain_sync_state WHERE network = 'TRON'"
+  ).first();
+  let fingerprint = typeof syncState?.pagination_fingerprint === "string" &&
+    syncState.pagination_fingerprint.length > 0
+    ? syncState.pagination_fingerprint
+    : null;
+  const resumedFromCursor = Boolean(fingerprint);
+  const seenFingerprints = new Set(fingerprint ? [fingerprint] : []);
   const endpoint = new URL(
     `https://api.trongrid.io/v1/accounts/${encodeURIComponent(receiveAddress)}/transactions/trc20`
   );
-  endpoint.search = new URLSearchParams({
-    only_confirmed: "true",
-    only_to: "true",
-    limit: "200",
-    order_by: "block_timestamp,desc",
-    contract_address: USDT_TRON.contractAddress
-  }).toString();
 
-  const response = await fetch(endpoint, {
-    headers: {
-      "TRON-PRO-API-KEY": env.TRONGRID_API_KEY,
-      "Accept": "application/json"
-    }
-  });
-
-  if (!response.ok) {
-    if (response.status === 429) throw new Error("TRONGRID_RATE_LIMITED");
-    if (response.status === 401 || response.status === 403) throw new Error("TRONGRID_AUTH_FAILED");
-    throw new Error(`TRONGRID_HTTP_${response.status}`);
-  }
-
-  const payload = await response.json();
-  if (!Array.isArray(payload.data)) throw new Error("TRONGRID_INVALID_RESPONSE");
-
-  const statements = [];
-  let latestTimestamp = 0;
+  let fetched = 0;
   let accepted = 0;
+  let pagesFetched = 0;
+  let latestTimestamp = 0;
+  let morePagesAvailable = false;
 
-  for (const transfer of payload.data) {
-    if (
-      transfer.type !== "Transfer" ||
-      transfer.success === false ||
-      transfer.to !== receiveAddress ||
-      transfer.token_info?.address !== USDT_TRON.contractAddress ||
-      typeof transfer.transaction_id !== "string" ||
-      !/^[a-fA-F0-9]{64}$/.test(transfer.transaction_id) ||
-      typeof transfer.from !== "string" ||
-      typeof transfer.value !== "string" ||
-      !/^\d+$/.test(transfer.value)
-    ) continue;
+  // Bound each Cron execution. The opaque cursor is committed with each page,
+  // so a failed page is safely retried and a large backlog progresses over runs.
+  const MAX_PAGES_PER_RUN = 5;
 
-    const timestamp = Number(transfer.block_timestamp);
-    if (!Number.isSafeInteger(timestamp) || timestamp <= 0) continue;
+  while (pagesFetched < MAX_PAGES_PER_RUN) {
+    const params = new URLSearchParams({
+      only_confirmed: "true",
+      only_to: "true",
+      limit: "200",
+      order_by: "block_timestamp,desc",
+      contract_address: USDT_TRON.contractAddress
+    });
+    if (fingerprint) params.set("fingerprint", fingerprint);
+    endpoint.search = params.toString();
 
-    const eventIndex = await stableEventIndex(transfer);
-    const transferId = `${transfer.transaction_id}:${eventIndex}`;
-    const rawEvent = JSON.stringify(transfer);
+    const response = await fetch(endpoint, {
+      headers: {
+        "TRON-PRO-API-KEY": env.TRONGRID_API_KEY,
+        "Accept": "application/json"
+      }
+    });
 
-    statements.push(env.HORUSPAY_DB.prepare(`
-      INSERT OR IGNORE INTO chain_transfers (
-        transfer_id, invoice_id, asset, network, token_contract, tx_hash,
-        event_index, from_address, to_address, amount_atomic, block_number,
-        block_timestamp, confirmation_state, raw_event_json
-      ) VALUES (?, NULL, 'USDT', 'TRON', ?, ?, ?, ?, ?, ?, NULL, ?, 'confirmed', ?)
-    `).bind(
-      transferId,
-      USDT_TRON.contractAddress,
-      transfer.transaction_id,
-      eventIndex,
-      transfer.from,
-      transfer.to,
-      transfer.value,
-      new Date(timestamp).toISOString(),
-      rawEvent
-    ));
+    if (!response.ok) {
+      if (response.status === 429) throw new Error("TRONGRID_RATE_LIMITED");
+      if (response.status === 401 || response.status === 403) throw new Error("TRONGRID_AUTH_FAILED");
+      throw new Error(`TRONGRID_HTTP_${response.status}`);
+    }
 
-    latestTimestamp = Math.max(latestTimestamp, timestamp);
-    accepted++;
+    const payload = await response.json();
+    if (!Array.isArray(payload.data)) throw new Error("TRONGRID_INVALID_RESPONSE");
+
+    const nextFingerprint = typeof payload.meta?.fingerprint === "string" &&
+      payload.meta.fingerprint.length > 0
+      ? payload.meta.fingerprint
+      : null;
+    if (nextFingerprint && seenFingerprints.has(nextFingerprint)) {
+      throw new Error("TRONGRID_PAGINATION_CURSOR_REPEATED");
+    }
+
+    const statements = [];
+    let pageLatestTimestamp = 0;
+    let pageAccepted = 0;
+
+    for (const transfer of payload.data) {
+      if (
+        transfer.type !== "Transfer" ||
+        transfer.success === false ||
+        transfer.to !== receiveAddress ||
+        transfer.token_info?.address !== USDT_TRON.contractAddress ||
+        typeof transfer.transaction_id !== "string" ||
+        !/^[a-fA-F0-9]{64}$/.test(transfer.transaction_id) ||
+        typeof transfer.from !== "string" ||
+        typeof transfer.value !== "string" ||
+        !/^\\d+$/.test(transfer.value)
+      ) continue;
+
+      const timestamp = Number(transfer.block_timestamp);
+      if (!Number.isSafeInteger(timestamp) || timestamp <= 0) continue;
+
+      // Prefer the provider's event index if it supplies one. The account
+      // history response may omit it, so retain a deterministic fallback.
+      const eventIndex = Number.isSafeInteger(transfer.event_index) && transfer.event_index >= 0
+        ? transfer.event_index
+        : await stableEventIndex(transfer);
+      const transferId = `${transfer.transaction_id}:${eventIndex}`;
+      const rawEvent = JSON.stringify(transfer);
+
+      statements.push(env.HORUSPAY_DB.prepare(`
+        INSERT OR IGNORE INTO chain_transfers (
+          transfer_id, invoice_id, asset, network, token_contract, tx_hash,
+          event_index, from_address, to_address, amount_atomic, block_number,
+          block_timestamp, confirmation_state, raw_event_json
+        ) VALUES (?, NULL, 'USDT', 'TRON', ?, ?, ?, ?, ?, ?, NULL, ?, 'confirmed', ?)
+      `).bind(
+        transferId,
+        USDT_TRON.contractAddress,
+        transfer.transaction_id,
+        eventIndex,
+        transfer.from,
+        transfer.to,
+        transfer.value,
+        new Date(timestamp).toISOString(),
+        rawEvent
+      ));
+
+      pageLatestTimestamp = Math.max(pageLatestTimestamp, timestamp);
+      pageAccepted++;
+    }
+
+    // Commit each page's observations and its next cursor atomically. If a
+    // page write fails, the cursor remains unchanged and that page is retried.
+    const syncStatement = env.HORUSPAY_DB.prepare(`
+      INSERT INTO chain_sync_state (
+        network, last_successful_sync_at, last_seen_timestamp_ms,
+        last_error_code, pagination_fingerprint, updated_at
+      ) VALUES ('TRON', ?, ?, NULL, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      ON CONFLICT(network) DO UPDATE SET
+        last_successful_sync_at = excluded.last_successful_sync_at,
+        last_seen_timestamp_ms = MAX(
+          COALESCE(chain_sync_state.last_seen_timestamp_ms, 0),
+          excluded.last_seen_timestamp_ms
+        ),
+        last_error_code = NULL,
+        pagination_fingerprint = excluded.pagination_fingerprint,
+        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+    `).bind(new Date().toISOString(), pageLatestTimestamp, nextFingerprint);
+
+    if (statements.length > 0) {
+      await env.HORUSPAY_DB.batch([...statements, syncStatement]);
+    } else {
+      await syncStatement.run();
+    }
+
+    fetched += payload.data.length;
+    accepted += pageAccepted;
+    pagesFetched++;
+    latestTimestamp = Math.max(latestTimestamp, pageLatestTimestamp);
+    morePagesAvailable = Boolean(nextFingerprint);
+
+    if (!nextFingerprint) break;
+    seenFingerprints.add(nextFingerprint);
+    fingerprint = nextFingerprint;
   }
-
-  if (statements.length) await env.HORUSPAY_DB.batch(statements);
-
-  await env.HORUSPAY_DB.prepare(`
-    INSERT INTO chain_sync_state (
-      network, last_successful_sync_at, last_seen_timestamp_ms, last_error_code, updated_at
-    ) VALUES ('TRON', ?, ?, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-    ON CONFLICT(network) DO UPDATE SET
-      last_successful_sync_at = excluded.last_successful_sync_at,
-      last_seen_timestamp_ms = MAX(
-        COALESCE(chain_sync_state.last_seen_timestamp_ms, 0),
-        excluded.last_seen_timestamp_ms
-      ),
-      last_error_code = NULL,
-      updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-  `).bind(new Date().toISOString(), latestTimestamp).run();
 
   return {
-    fetched: payload.data.length,
+    fetched,
     validConfirmedTransfers: accepted,
-    morePagesAvailable: Boolean(payload.meta?.fingerprint),
+    pagesFetched,
+    morePagesAvailable,
+    resumedFromCursor,
     latestTimestamp
   };
 }
