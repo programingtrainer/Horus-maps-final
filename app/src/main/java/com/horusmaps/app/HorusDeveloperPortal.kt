@@ -84,6 +84,7 @@ private data class DeveloperPlan(
     val price: String,
     val requestLimit: Int,
     val projectLimit: Int,
+    val apiKeyLimit: Int,
     val description: String
 )
 
@@ -241,6 +242,7 @@ fun DeveloperPortalScreen(
                             it.optString("price"),
                             it.optInt("requestLimit"),
                             it.optInt("projectLimit"),
+                            it.optInt("apiKeyLimit"),
                             it.optString("description")
                         )
                     }
@@ -419,6 +421,7 @@ fun DeveloperPortalScreen(
                                 }
                                 Text("${plan.requestLimit} طلب API شهريًا", color = Color(0xFF475569), fontSize = 12.sp)
                                 Text("${plan.projectLimit} مشروع", color = Color(0xFF475569), fontSize = 12.sp)
+                                Text("${plan.apiKeyLimit} مفتاح API كحد أقصى", color = Color(0xFF475569), fontSize = 12.sp)
                                 Button(
                                     onClick = {
                                         scope.launch {
