@@ -431,9 +431,9 @@ fun DeveloperPortalScreen(
                                             working = false
                                         }
                                     },
-                                    enabled = plan.id == "free" && planName.equals("FREE", true) && !working,
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE5F1FF), contentColor = Color(0xFF1767B2))
-                                ) { Text(if (plan.id == "free" && planName.equals("FREE", true)) "خطتك الحالية" else "الترقية غير متاحة بعد") }
+                                    enabled = false,
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE5F1FF), contentColor = Color(0xFF1767B2), disabledContainerColor = Color(0xFFE5F1FF), disabledContentColor = Color(0xFF1767B2))
+                                ) { Text(if (plan.id.equals(planName, true)) "خطتك الحالية" else "الاشتراك المدفوع سيفتح قريبًا") }
                             }
                         }
                     }
