@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS chain_sync_state (
   last_successful_sync_at TEXT,
   last_seen_block INTEGER,
   last_seen_timestamp_ms INTEGER,
+  pagination_fingerprint TEXT,
   last_error_code TEXT,
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
