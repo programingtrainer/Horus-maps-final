@@ -348,7 +348,7 @@ private fun installMapAppearance(context: android.content.Context, style: Style,
                 )
                 setProperties(
                     org.maplibre.android.style.layers.PropertyFactory.fillExtrusionColor(
-                        android.graphics.android.graphics.Color.parseColor("#C7D0DA")
+                        android.graphics.Color.parseColor("#C7D0DA")
                     ),
                     org.maplibre.android.style.layers.PropertyFactory.fillExtrusionHeight(
                         org.maplibre.android.style.expressions.Expression.get("render_height")
