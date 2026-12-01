@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS payment_plans (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+-- One invoice must consume one unique deposit address. Do not reuse a shared
+-- company wallet address for concurrent customer invoices.
 CREATE TABLE IF NOT EXISTS payment_invoices (
   invoice_id TEXT PRIMARY KEY,
   customer_id TEXT NOT NULL,
@@ -26,7 +28,8 @@ CREATE TABLE IF NOT EXISTS payment_invoices (
   expires_at TEXT NOT NULL,
   paid_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  UNIQUE (customer_id, idempotency_key)
+  UNIQUE (customer_id, idempotency_key),
+  UNIQUE (network, asset, receive_address)
 );
 
 CREATE INDEX IF NOT EXISTS idx_payment_invoices_status_expiry
@@ -60,6 +63,28 @@ CREATE INDEX IF NOT EXISTS idx_chain_transfers_invoice
 
 CREATE INDEX IF NOT EXISTS idx_chain_transfers_recipient
   ON chain_transfers(network, to_address, first_seen_at DESC);
+
+-- Durable cursor and health metadata for the future chain indexer.
+CREATE TABLE IF NOT EXISTS chain_sync_state (
+  network TEXT PRIMARY KEY,
+  last_successful_sync_at TEXT,
+  last_seen_block INTEGER,
+  last_seen_timestamp_ms INTEGER,
+  last_error_code TEXT,
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS payment_audit_log (
+  audit_id TEXT PRIMARY KEY,
+  invoice_id TEXT REFERENCES payment_invoices(invoice_id),
+  event_type TEXT NOT NULL,
+  actor_type TEXT NOT NULL CHECK (actor_type IN ('system', 'admin', 'customer', 'chain_monitor')),
+  details_json TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_audit_invoice
+  ON payment_audit_log(invoice_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS subscription_entitlements (
   entitlement_id TEXT PRIMARY KEY,
