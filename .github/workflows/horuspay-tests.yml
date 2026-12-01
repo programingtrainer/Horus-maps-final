@@ -1,0 +1,29 @@
+name: HorusPay tests
+
+on:
+  pull_request:
+    paths:
+      - "horuspay/**"
+      - ".github/workflows/horuspay-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "horuspay/**"
+      - ".github/workflows/horuspay-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run HorusPay tests
+        run: node --test horuspay/scripts/*.test.mjs
