@@ -10,12 +10,15 @@ on:
   push:
     branches:
       - main
-      - feature/horuspay-foundation
     paths:
       - "horuspay/**"
       - "worker.js"
       - "scripts/**"
       - ".github/workflows/horuspay-tests.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
