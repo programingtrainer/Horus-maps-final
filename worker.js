@@ -614,14 +614,17 @@ export default {
         }
         const today = new Date().toISOString().slice(0, 10);
         const now = new Date().toISOString();
-        await env.HORUS_USERS.batch([
+        const metering = await env.HORUS_USERS.batch([
           env.HORUS_USERS.prepare(
             "UPDATE developer_api_keys SET last_used_at = ? WHERE key_id = ? AND revoked_at IS NULL"
           ).bind(now, key.key_id),
           env.HORUS_USERS.prepare(
-            "INSERT INTO developer_usage_daily (user_id, project_id, service, usage_date, request_count) VALUES (?, ?, 'developer_ping', ?, 1) ON CONFLICT(user_id, project_id, service, usage_date) DO UPDATE SET request_count = request_count + 1"
-          ).bind(key.user_id, key.project_id, today)
+            "INSERT INTO developer_usage_daily (user_id, project_id, service, usage_date, request_count) SELECT ?, ?, 'developer_ping', ?, 1 WHERE (SELECT COALESCE(SUM(request_count), 0) FROM developer_usage_daily WHERE user_id = ? AND usage_date >= date('now', 'start of month')) < ? ON CONFLICT(user_id, project_id, service, usage_date) DO UPDATE SET request_count = request_count + 1 WHERE (SELECT COALESCE(SUM(request_count), 0) FROM developer_usage_daily WHERE user_id = ? AND usage_date >= date('now', 'start of month')) < ?"
+          ).bind(key.user_id, key.project_id, today, key.user_id, activePlan.requestLimit, key.user_id, activePlan.requestLimit)
         ]);
+        if (Number(metering?.[1]?.meta?.changes || 0) !== 1) {
+          return json({ ok: false, code: "MONTHLY_QUOTA_EXCEEDED", error: "تم استهلاك حصة الطلبات الشهرية في خطتك.", requestLimit: activePlan.requestLimit, upgradeAvailable: true }, 429);
+        }
         return json({ ok: true, service: "horus-developer-api", message: "API key verified", requestId: crypto.randomUUID() });
       } catch (error) {
         console.error("[HorusDeveloper] API key verification failed", String(error?.message || error).slice(0, 180));
