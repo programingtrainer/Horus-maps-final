@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Code
@@ -90,6 +91,14 @@ private data class DeveloperResponse(
     val status: Int,
     val body: JSONObject
 )
+
+private suspend fun safeDeveloperRequest(
+    action: suspend () -> DeveloperResponse
+): DeveloperResponse = try {
+    action()
+} catch (_: Exception) {
+    DeveloperResponse(0, JSONObject().put("error", "تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى."))
+}
 
 private object HorusDeveloperApi {
     private suspend fun request(
@@ -175,11 +184,11 @@ fun DeveloperPortalScreen(
         scope.launch {
             loading = true
             errorMessage = null
-            val overviewResult = HorusDeveloperApi.overview(sessionToken)
-            val projectsResult = HorusDeveloperApi.projects(sessionToken)
-            val keysResult = HorusDeveloperApi.keys(sessionToken)
-            val plansResult = HorusDeveloperApi.plans(sessionToken)
-            val usageResult = HorusDeveloperApi.usage(sessionToken)
+            val overviewResult = safeDeveloperRequest { HorusDeveloperApi.overview(sessionToken) }
+            val projectsResult = safeDeveloperRequest { HorusDeveloperApi.projects(sessionToken) }
+            val keysResult = safeDeveloperRequest { HorusDeveloperApi.keys(sessionToken) }
+            val plansResult = safeDeveloperRequest { HorusDeveloperApi.plans(sessionToken) }
+            val usageResult = safeDeveloperRequest { HorusDeveloperApi.usage(sessionToken) }
 
             if (overviewResult.status in 200..299 && overviewResult.body.optBoolean("ok")) {
                 val overview = overviewResult.body
@@ -360,10 +369,9 @@ fun DeveloperPortalScreen(
                                     onClick = {
                                         scope.launch {
                                             working = true
-                                            val result = HorusDeveloperApi.createKey(sessionToken, project.id, "Default key")
+                                            val result = safeDeveloperRequest { HorusDeveloperApi.createKey(sessionToken, project.id, "Default key") }
                                             if (result.status in 200..299 && result.body.optBoolean("ok")) {
                                                 newlyCreatedKey = result.body.optString("apiKey")
-                                                infoMessage = "تم إنشاء مفتاح API. احفظه الآن؛ لن يظهر كاملًا مرة أخرى."
                                                 refresh()
                                             } else errorMessage = result.body.optString("error", "تعذر إنشاء المفتاح.")
                                             working = false
@@ -386,7 +394,7 @@ fun DeveloperPortalScreen(
                                 TextButton(onClick = {
                                     scope.launch {
                                         working = true
-                                        val result = HorusDeveloperApi.revokeKey(sessionToken, key.id)
+                                        val result = safeDeveloperRequest { HorusDeveloperApi.revokeKey(sessionToken, key.id) }
                                         if (result.status in 200..299 && result.body.optBoolean("ok")) {
                                             infoMessage = "تم إلغاء المفتاح."
                                             refresh()
@@ -415,7 +423,7 @@ fun DeveloperPortalScreen(
                                     onClick = {
                                         scope.launch {
                                             working = true
-                                            val result = HorusDeveloperApi.requestUpgrade(sessionToken, plan.id)
+                                            val result = safeDeveloperRequest { HorusDeveloperApi.requestUpgrade(sessionToken, plan.id) }
                                             infoMessage = result.body.optString("error", "الدفع غير متاح حاليًا.")
                                             working = false
                                         }
@@ -445,7 +453,7 @@ fun DeveloperPortalScreen(
                 TextButton(enabled = projectName.isNotBlank() && projectDomain.isNotBlank() && !working, onClick = {
                     scope.launch {
                         working = true
-                        val result = HorusDeveloperApi.createProject(sessionToken, projectName.trim(), projectDomain.trim())
+                        val result = safeDeveloperRequest { HorusDeveloperApi.createProject(sessionToken, projectName.trim(), projectDomain.trim()) }
                         if (result.status in 200..299 && result.body.optBoolean("ok")) {
                             showProjectDialog = false
                             projectName = ""
@@ -468,7 +476,9 @@ fun DeveloperPortalScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("انسخ المفتاح واحفظه في مكان آمن. لن نعرض قيمته مرة أخرى.")
-                    Text(key, color = Color(0xFF087FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    SelectionContainer {
+                        Text(key, color = Color(0xFF087FE5), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { newlyCreatedKey = null }) { Text("حفظت المفتاح") } }

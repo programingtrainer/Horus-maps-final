@@ -12,6 +12,8 @@ on:
       - main
     paths:
       - "horuspay/**"
+      - "worker.js"
+      - "scripts/**"
       - ".github/workflows/horuspay-tests.yml"
 
 permissions:
