@@ -7,7 +7,7 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "HORUSPAY_DB"
 database_name = "horuspay-db"
-database_id = "REPLACE_WITH_DEDICATED_HORUSPAY_D1_ID"
+database_id = "722d10d7-7aff-4e73-96c3-2316c1c585f4"
 
 [vars]
 HORUSPAY_ALLOWED_ORIGIN = ""
