@@ -2,8 +2,6 @@ name = "horuspay-api"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
-# Create a dedicated D1 database for HorusPay before replacing this placeholder.
-# Never bind HorusPay to the HorusMaps user database.
 [[d1_databases]]
 binding = "HORUSPAY_DB"
 database_name = "horuspay-db"
@@ -11,8 +9,9 @@ database_id = "722d10d7-7aff-4e73-96c3-2316c1c585f4"
 
 [vars]
 HORUSPAY_ALLOWED_ORIGIN = ""
-# Set HORUSPAY_TRON_RECEIVE_ADDRESS as a private Worker variable after
-# migrating to a dedicated business-controlled receiving wallet.
+
+[triggers]
+crons = ["*/5 * * * *"]
 
 [observability]
 enabled = true
