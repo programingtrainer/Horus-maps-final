@@ -89,11 +89,11 @@ private data class DeveloperPlan(
 )
 
 private val FALLBACK_DEVELOPER_PLANS = listOf(
-    DeveloperPlan("free", "FREE", "$0 / month", 10000, 1, 3, "للتجربة والتطوير الأولي، مع إمكانية اختبار واجهات Horus."),
-    DeveloperPlan("starter", "STARTER", "$15 / month", 50000, 2, 10, "للمطورين المستقلين والمشاريع الصغيرة."),
-    DeveloperPlan("plus", "PLUS", "$35 / month", 100000, 3, 20, "للتطبيقات الناشئة والاستخدام التجاري المحدود."),
-    DeveloperPlan("pro", "PRO", "$99 / month", 500000, 10, 100, "للمنتجات النامية والتكاملات متعددة الخدمات."),
-    DeveloperPlan("business", "BUSINESS", "$249 / month", 2000000, 25, 500, "للشركات والمنتجات ذات حركة الاستخدام المرتفعة."),
+    DeveloperPlan("free", "FREE", "\$0 / month", 10000, 1, 3, "للتجربة والتطوير الأولي، مع إمكانية اختبار واجهات Horus."),
+    DeveloperPlan("starter", "STARTER", "\$15 / month", 50000, 2, 10, "للمطورين المستقلين والمشاريع الصغيرة."),
+    DeveloperPlan("plus", "PLUS", "\$35 / month", 100000, 3, 20, "للتطبيقات الناشئة والاستخدام التجاري المحدود."),
+    DeveloperPlan("pro", "PRO", "\$99 / month", 500000, 10, 100, "للمنتجات النامية والتكاملات متعددة الخدمات."),
+    DeveloperPlan("business", "BUSINESS", "\$249 / month", 2000000, 25, 500, "للشركات والمنتجات ذات حركة الاستخدام المرتفعة."),
     DeveloperPlan("enterprise", "ENTERPRISE", "Custom pricing", 10000000, 100, 2000, "حلول مؤسسية مخصصة مع حدود واتفاقية خدمة حسب العقد.")
 )
 
