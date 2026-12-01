@@ -163,7 +163,7 @@ export async function recordConfirmedWalletTransfers(env) {
         !/^[a-fA-F0-9]{64}$/.test(transfer.transaction_id) ||
         typeof transfer.from !== "string" ||
         typeof transfer.value !== "string" ||
-        !/^\\d+$/.test(transfer.value)
+        !/^\d+$/.test(transfer.value)
       ) continue;
 
       const timestamp = Number(transfer.block_timestamp);
