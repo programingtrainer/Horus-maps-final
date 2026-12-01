@@ -15,6 +15,8 @@ const FUTURE_METHODS = [
   { id: "ltc-litecoin", asset: "LTC", network: "LITECOIN", status: "planned" }
 ];
 
+const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
 function json(data, status = 200, origin = "*") {
   return new Response(JSON.stringify(data), {
     status,
@@ -31,10 +33,43 @@ function json(data, status = 200, origin = "*") {
   });
 }
 
-// This checks the Base58 address shape only. Checksum and on-chain ownership
-// verification are mandatory before configuring a live receiving address.
-function hasTronAddressShape(value) {
-  return typeof value === "string" && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(value);
+function decodeBase58(value) {
+  if (typeof value !== "string" || value.length < 1) return null;
+
+  let number = 0n;
+  for (const character of value) {
+    const digit = BASE58_ALPHABET.indexOf(character);
+    if (digit < 0) return null;
+    number = number * 58n + BigInt(digit);
+  }
+
+  const decoded = [];
+  while (number > 0n) {
+    decoded.push(Number(number & 255n));
+    number >>= 8n;
+  }
+  decoded.reverse();
+
+  let leadingZeroes = 0;
+  while (leadingZeroes < value.length && value[leadingZeroes] === "1") {
+    leadingZeroes++;
+  }
+  return new Uint8Array([...new Array(leadingZeroes).fill(0), ...decoded]);
+}
+
+async function hasValidTronAddressChecksum(value) {
+  const decoded = decodeBase58(value);
+  if (!decoded || decoded.length !== 25 || decoded[0] !== 0x41) return false;
+
+  const payload = decoded.slice(0, 21);
+  const firstHash = await crypto.subtle.digest("SHA-256", payload);
+  const secondHash = await crypto.subtle.digest("SHA-256", firstHash);
+  const checksum = new Uint8Array(secondHash).slice(0, 4);
+
+  for (let i = 0; i < 4; i++) {
+    if (checksum[i] !== decoded[21 + i]) return false;
+  }
+  return true;
 }
 
 function corsOrigin(request, env) {
@@ -64,14 +99,21 @@ export default {
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: SERVICE_NAME, apiVersion: 1, invoiceEngine: "disabled" }, 200, origin);
+      return json({
+        ok: true,
+        service: SERVICE_NAME,
+        apiVersion: 1,
+        invoiceEngine: "disabled",
+        chainMonitor: "disabled"
+      }, 200, origin);
     }
 
     if (url.pathname === "/v1/payment-methods" && request.method === "GET") {
       const receiveAddress = String(env.HORUSPAY_TRON_RECEIVE_ADDRESS || "").trim();
+      const addressVerified = await hasValidTronAddressChecksum(receiveAddress);
       const methods = [];
 
-      if (hasTronAddressShape(receiveAddress)) {
+      if (addressVerified) {
         methods.push({
           ...USDT_TRON,
           status: "configured_not_live",
@@ -83,7 +125,7 @@ export default {
         ok: true,
         methods,
         planned: FUTURE_METHODS,
-        note: "Address shape is checked only. Live payments remain disabled until checksum, ownership, invoice allocation, and on-chain verification are implemented."
+        note: "The configured address passed Base58Check validation only. Ownership, invoice allocation, and confirmed on-chain payment verification are separate requirements."
       }, 200, origin);
     }
 
@@ -91,7 +133,7 @@ export default {
       return json({
         ok: false,
         code: "INVOICE_ENGINE_NOT_READY",
-        error: "Invoice creation is disabled until unique payment allocation and confirmed on-chain verification are implemented."
+        error: "Invoice creation remains disabled until unique deposit-address allocation and confirmed on-chain verification are implemented."
       }, 501, origin);
     }
 
