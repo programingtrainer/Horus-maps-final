@@ -88,6 +88,15 @@ private data class DeveloperPlan(
     val description: String
 )
 
+private val FALLBACK_DEVELOPER_PLANS = listOf(
+    DeveloperPlan("free", "FREE", "$0 / month", 10000, 1, 3, "للتجربة والتطوير الأولي، مع إمكانية اختبار واجهات Horus."),
+    DeveloperPlan("starter", "STARTER", "$15 / month", 50000, 2, 10, "للمطورين المستقلين والمشاريع الصغيرة."),
+    DeveloperPlan("plus", "PLUS", "$35 / month", 100000, 3, 20, "للتطبيقات الناشئة والاستخدام التجاري المحدود."),
+    DeveloperPlan("pro", "PRO", "$99 / month", 500000, 10, 100, "للمنتجات النامية والتكاملات متعددة الخدمات."),
+    DeveloperPlan("business", "BUSINESS", "$249 / month", 2000000, 25, 500, "للشركات والمنتجات ذات حركة الاستخدام المرتفعة."),
+    DeveloperPlan("enterprise", "ENTERPRISE", "Custom pricing", 10000000, 100, 2000, "حلول مؤسسية مخصصة مع حدود واتفاقية خدمة حسب العقد.")
+)
+
 private data class DeveloperResponse(
     val status: Int,
     val body: JSONObject
@@ -234,7 +243,7 @@ fun DeveloperPortalScreen(
             }
             if (plansResult.status in 200..299 && plansResult.body.optBoolean("ok")) {
                 val array = plansResult.body.optJSONArray("plans") ?: JSONArray()
-                plans = (0 until array.length()).mapNotNull { i ->
+                val remotePlans = (0 until array.length()).mapNotNull { i ->
                     array.optJSONObject(i)?.let {
                         DeveloperPlan(
                             it.optString("planId"),
@@ -246,6 +255,12 @@ fun DeveloperPortalScreen(
                             it.optString("description")
                         )
                     }
+                }
+                // Keep the complete catalog visible while an older Worker version is being deployed.
+                plans = if (remotePlans.map { it.id }.toSet().containsAll(FALLBACK_DEVELOPER_PLANS.map { it.id })) {
+                    remotePlans
+                } else {
+                    FALLBACK_DEVELOPER_PLANS
                 }
             }
             if (usageResult.status in 200..299 && usageResult.body.optBoolean("ok")) {
