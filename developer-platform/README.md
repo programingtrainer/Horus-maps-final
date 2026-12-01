@@ -4,12 +4,16 @@ The developer portal is available inside HorusMaps under **Profile → Settings 
 
 ## Published plans
 
-| Plan | Price | Monthly requests | Projects |
+| Plan | Price | Monthly requests | Projects | API keys |
 | --- | ---: | ---: | ---: |
-| FREE | $0 | 10,000 | 1 |
-| PLUS | $35/month | 100,000 | 3 |
+| FREE | $0/month | 10,000 | 1 | 3 |
+| STARTER | $15/month | 50,000 | 2 | 10 |
+| PLUS | $35/month | 100,000 | 3 | 20 |
+| PRO | $99/month | 500,000 | 10 | 100 |
+| BUSINESS | $249/month | 2,000,000 | 25 | 500 |
+| ENTERPRISE | Custom | 10,000,000 baseline | 100 baseline | 2,000 baseline |
 
-These are the currently defined plan limits. Do not treat a displayed limit as a production quota until the developer-platform migration is applied and request metering is deployed.
+These are the proposed public USD monthly prices and configured plan limits. Enterprise values are starting contract baselines and must be finalized per agreement. The developer-platform migration must be applied before account entitlements work. API request metering is enforced on the developer ping endpoint; production Maps APIs are not yet exposed.
 
 ## Account endpoints
 
@@ -34,4 +38,4 @@ Keys use the `hr_live_` prefix. Only a SHA-256 hash and a short display prefix a
 
 The developer portal and project/key management foundation are implemented. The ping endpoint verifies a key and records a metered test request. Maps Tiles, Geocoding, Places, and Routing APIs remain marked as pre-release until their providers, service limits, licensing, operational monitoring, and test coverage are finalized.
 
-Paid checkout is intentionally disabled. HorusPay must have a verified per-invoice deposit-address pool, event identity/reconciliation, and payment-to-entitlement controls before customer funds or paid subscriptions can be accepted. Never send funds to the shared treasury address for a subscription.
+Paid checkout is intentionally disabled. The plan catalog is visible, but no paid plan can be purchased or activated until HorusPay's per-invoice deposit addresses, event identity/reconciliation, amount matching, idempotency, and entitlement fulfillment are complete. HorusPay must have a verified per-invoice deposit-address pool, event identity/reconciliation, and payment-to-entitlement controls before customer funds or paid subscriptions can be accepted. Never send funds to the shared treasury address for a subscription.
