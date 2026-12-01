@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.AlertDialog
@@ -98,13 +99,16 @@ fun ProfilePanel(
     onSwitchAccount: (String) -> Unit,
     onLogout: () -> Unit,
     onDeleteAccount: (String) -> Unit,
-    onToggle3D: (Boolean) -> Unit
+    onToggle3D: (Boolean) -> Unit,
+    onOpenDeveloper: () -> Unit
 ) {
     var destination by remember { mutableStateOf(ProfileDestination.PROFILE) }
     var drawerVisible by remember { mutableStateOf(true) }
     var openWelcomeAfterDismiss by remember { mutableStateOf(false) }
+    var openDeveloperAfterDismiss by remember { mutableStateOf(false) }
     val requestDismiss: () -> Unit = { drawerVisible = false }
     val requestWelcome: () -> Unit = { openWelcomeAfterDismiss = true; drawerVisible = false }
+    val requestDeveloper: () -> Unit = { openDeveloperAfterDismiss = true; drawerVisible = false }
 
     BackHandler {
         if (destination == ProfileDestination.SETTINGS) destination = ProfileDestination.PROFILE
@@ -113,7 +117,11 @@ fun ProfilePanel(
     LaunchedEffect(drawerVisible) {
         if (!drawerVisible) {
             delay(340)
-            if (openWelcomeAfterDismiss) onOpenWelcome() else onDismiss()
+            when {
+                openWelcomeAfterDismiss -> onOpenWelcome()
+                openDeveloperAfterDismiss -> onOpenDeveloper()
+                else -> onDismiss()
+            }
         }
     }
 
@@ -178,6 +186,7 @@ fun ProfilePanel(
                             onToggle3D = onToggle3D,
                             onLogout = onLogout,
                             onDeleteAccount = onDeleteAccount,
+                            onOpenDeveloper = requestDeveloper,
                             onBack = { destination = ProfileDestination.PROFILE }
                         )
                     }
@@ -458,6 +467,7 @@ private fun ProfileSettings(
     onToggle3D: (Boolean) -> Unit,
     onLogout: () -> Unit,
     onDeleteAccount: (String) -> Unit,
+    onOpenDeveloper: () -> Unit,
     onBack: () -> Unit
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
@@ -510,7 +520,27 @@ private fun ProfileSettings(
             }
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(20.dp))
+        Surface(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onOpenDeveloper),
+            shape = RoundedCornerShape(18.dp),
+            color = Color(0xFFEAF3FC)
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(Modifier.size(42.dp), shape = RoundedCornerShape(13.dp), color = Color.White) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Code, contentDescription = null, tint = Color(0xFF087FE5))
+                    }
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text("منصة المطورين", color = Color(0xFF172B45), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("APIs • المشاريع • المفاتيح • الاشتراكات", color = Color(0xFF64748B), fontSize = 10.sp)
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF087FE5))
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
         Button(
             onClick = onLogout,
             modifier = Modifier.fillMaxWidth().height(52.dp),

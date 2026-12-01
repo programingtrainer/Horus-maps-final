@@ -47,6 +47,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -85,6 +90,41 @@ import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 
+
+/**
+ * Installs GeoJSON overlays used by global place search without changing the basemap.
+ */
+private fun installSearchLayers(style: Style) {
+    val emptyCollection = """{"type":"FeatureCollection","features":[]}"""
+    if (style.getSource("horus-search-boundary") == null) {
+        style.addSource(org.maplibre.android.style.sources.GeoJsonSource("horus-search-boundary", emptyCollection))
+    }
+    if (style.getLayer("horus-search-boundary-layer") == null) {
+        style.addLayer(
+            org.maplibre.android.style.layers.LineLayer("horus-search-boundary-layer", "horus-search-boundary")
+                .withProperties(
+                    org.maplibre.android.style.layers.PropertyFactory.lineColor(android.graphics.Color.parseColor("#E5484D")),
+                    org.maplibre.android.style.layers.PropertyFactory.lineWidth(2.4f),
+                    org.maplibre.android.style.layers.PropertyFactory.lineJoin("round"),
+                    org.maplibre.android.style.layers.PropertyFactory.lineCap("round")
+                )
+        )
+    }
+    if (style.getSource("horus-search-marker") == null) {
+        style.addSource(org.maplibre.android.style.sources.GeoJsonSource("horus-search-marker", emptyCollection))
+    }
+    if (style.getLayer("horus-search-marker-layer") == null) {
+        style.addLayer(
+            org.maplibre.android.style.layers.CircleLayer("horus-search-marker-layer", "horus-search-marker")
+                .withProperties(
+                    org.maplibre.android.style.layers.PropertyFactory.circleColor(android.graphics.Color.parseColor("#087FE5")),
+                    org.maplibre.android.style.layers.PropertyFactory.circleRadius(8f),
+                    org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
+                    org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth(3f)
+                )
+        )
+    }
+}
 
 /**
  * Downloads the selected MapLibre style and enables the experimental native globe projection.
@@ -428,7 +468,122 @@ class MainActivity : ComponentActivity() {
                 var showRegistration by remember { mutableStateOf(false) }
                 var showLogin by remember { mutableStateOf(false) }
                 var showProfile by remember { mutableStateOf(false) }
+                var showDeveloperPortal by remember { mutableStateOf(false) }
+                var searchText by remember { mutableStateOf("") }
+                var searching by remember { mutableStateOf(false) }
+                var searchMessage by remember { mutableStateOf("") }
+                var lastSearchAtMillis by remember { mutableStateOf(0L) }
                 var profileImageUri by remember { mutableStateOf(accountPrefs.getString("profile_image_uri", null)) }
+
+                fun searchPlace() {
+                    val query = searchText.trim()
+                    if (query.isEmpty() || searching) return
+                    searching = true
+                    searchMessage = ""
+                    accountScope.launch {
+                        try {
+                            val waitMillis = 1000L - (System.currentTimeMillis() - lastSearchAtMillis)
+                            if (waitMillis > 0L) delay(waitMillis)
+                            lastSearchAtMillis = System.currentTimeMillis()
+                            val languageTag = java.util.Locale.getDefault().toLanguageTag()
+                            val result = withContext(Dispatchers.IO) {
+                                val encodedQuery = java.net.URLEncoder.encode(query, "UTF-8")
+                                val encodedLanguage = java.net.URLEncoder.encode(languageTag, "UTF-8")
+                                val nominatim = runCatching {
+                                    val url = java.net.URL(
+                                        "https://nominatim.openstreetmap.org/search?q=$encodedQuery&format=jsonv2&limit=8&addressdetails=1&namedetails=1&polygon_geojson=1&accept-language=$encodedLanguage"
+                                    )
+                                    val connection = url.openConnection() as java.net.HttpURLConnection
+                                    try {
+                                        connection.connectTimeout = 12000
+                                        connection.readTimeout = 18000
+                                        connection.setRequestProperty("User-Agent", "HorusMaps/1.0 (https://github.com/programingtrainer/Horus-maps-final)")
+                                        connection.setRequestProperty("Accept-Language", languageTag)
+                                        val array = org.json.JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+                                        if (array.length() == 0) throw IllegalStateException("No Nominatim results")
+                                        array.getJSONObject(0)
+                                    } finally {
+                                        connection.disconnect()
+                                    }
+                                }.getOrNull()
+                                nominatim ?: run {
+                                    val photonUrl = "https://photon.komoot.io/api/?q=$encodedQuery&limit=8&lang=" +
+                                        java.net.URLEncoder.encode(java.util.Locale.getDefault().language, "UTF-8")
+                                    val connection = java.net.URL(photonUrl).openConnection() as java.net.HttpURLConnection
+                                    try {
+                                        connection.connectTimeout = 12000
+                                        connection.readTimeout = 18000
+                                        connection.setRequestProperty("User-Agent", "HorusMaps-Android")
+                                        val root = org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                                        val features = root.optJSONArray("features") ?: org.json.JSONArray()
+                                        if (features.length() == 0) throw IllegalStateException("لم يتم العثور على نتيجة. جرّب اسمًا آخر أو أضف اسم المدينة.")
+                                        val feature = features.getJSONObject(0)
+                                        val coordinates = feature.getJSONObject("geometry").getJSONArray("coordinates")
+                                        val properties = feature.optJSONObject("properties") ?: org.json.JSONObject()
+                                        val display = listOf("name", "street", "district", "city", "state", "country")
+                                            .map { properties.optString(it).trim() }
+                                            .filter { it.isNotBlank() }
+                                            .distinct()
+                                            .joinToString("، ")
+                                        org.json.JSONObject()
+                                            .put("lat", coordinates.getDouble(1))
+                                            .put("lon", coordinates.getDouble(0))
+                                            .put("display_name", display.ifBlank { query })
+                                            .put("type", properties.optString("type"))
+                                            .put("addresstype", properties.optString("type"))
+                                    } finally {
+                                        connection.disconnect()
+                                    }
+                                }
+                            }
+                            val latitude = result.getDouble("lat")
+                            val longitude = result.getDouble("lon")
+                            val map = mapLibreMap ?: throw IllegalStateException("الخريطة لم تجهز بعد. حاول مرة أخرى.")
+                            val style = map.style
+                            val boundarySource = style?.getSource("horus-search-boundary") as? org.maplibre.android.style.sources.GeoJsonSource
+                            val markerSource = style?.getSource("horus-search-marker") as? org.maplibre.android.style.sources.GeoJsonSource
+                            val geometry = result.optJSONObject("geojson")
+                            val geometryType = geometry?.optString("type").orEmpty()
+                            if (geometry != null && geometryType in setOf("Polygon", "MultiPolygon")) {
+                                boundarySource?.setGeoJson(geometry.toString())
+                            } else {
+                                boundarySource?.setGeoJson("""{"type":"FeatureCollection","features":[]}""")
+                            }
+                            val point = org.maplibre.geojson.Point.fromLngLat(longitude, latitude)
+                            val marker = org.maplibre.geojson.Feature.fromGeometry(point)
+                            markerSource?.setGeoJson(org.maplibre.geojson.FeatureCollection.fromFeatures(arrayOf(marker)))
+                            val addressType = result.optString("addresstype", result.optString("type")).lowercase(java.util.Locale.ROOT)
+                            val isArea = geometryType in setOf("Polygon", "MultiPolygon")
+                            val bbox = result.optJSONArray("boundingbox")
+                            if (isArea && bbox != null && bbox.length() >= 4) {
+                                runCatching {
+                                    val bounds = org.maplibre.android.geometry.LatLngBounds.Builder()
+                                        .include(org.maplibre.android.geometry.LatLng(bbox.getString(0).toDouble(), bbox.getString(2).toDouble()))
+                                        .include(org.maplibre.android.geometry.LatLng(bbox.getString(1).toDouble(), bbox.getString(3).toDouble()))
+                                        .build()
+                                    map.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 90))
+                                }.onFailure {
+                                    map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(latitude, longitude), 5.5))
+                                }
+                            } else {
+                                val zoom = when (addressType) {
+                                    "country" -> 4.8
+                                    "state", "province", "region", "county", "state_district", "municipality", "administrative" -> 8.5
+                                    "city", "town", "village", "hamlet" -> 12.0
+                                    "suburb", "neighbourhood", "quarter", "borough", "district" -> 14.0
+                                    "road", "street", "pedestrian", "residential", "house", "house_number" -> 16.5
+                                    else -> 13.0
+                                }
+                                map.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(latitude, longitude), zoom))
+                            }
+                            searchMessage = result.optString("display_name", query)
+                        } catch (error: Exception) {
+                            searchMessage = error.message ?: "تعذر البحث الآن. حاول مرة أخرى."
+                        } finally {
+                            searching = false
+                        }
+                    }
+                }
 
                 fun activateAccount(
                     email: String,
@@ -772,6 +927,7 @@ class MainActivity : ComponentActivity() {
                             }
                             map.setStyle(styleBuilder) { style ->
                                 runCatching { installMapAppearance(this@MainActivity, style, remoteConfig.language) }
+                                runCatching { installSearchLayers(style) }
                                 map.animateCamera(
                                 CameraUpdateFactory.newCameraPosition(
                                     org.maplibre.android.camera.CameraPosition.Builder()
@@ -833,6 +989,7 @@ class MainActivity : ComponentActivity() {
                                                         error
                                                     )
                                                 }
+                                            runCatching { installSearchLayers(style) }
                                             map.cameraPosition =
                                                 org.maplibre.android.camera.CameraPosition.Builder()
                                                     .zoom(remoteConfig.initialZoom)
@@ -851,25 +1008,96 @@ class MainActivity : ComponentActivity() {
                             }
                         )
 
-                        // Subtle HorusMaps signature. Native map/source attribution remains enabled.
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 82.dp, top = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color.White.copy(alpha = 0.98f),
+                                shadowElevation = 6.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = searchText,
+                                        onValueChange = { searchText = it },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
+                                        placeholder = {
+                                            Text(
+                                                if (java.util.Locale.getDefault().language == "ar")
+                                                    "ابحث عن دولة أو مدينة أو قرية أو شارع..."
+                                                else "Search countries, cities, villages or streets...",
+                                                fontSize = 11.sp,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.Search, contentDescription = "بحث", tint = Color(0xFF087FE5))
+                                        },
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                        keyboardActions = KeyboardActions(onSearch = { searchPlace() })
+                                    )
+                                    Spacer(Modifier.size(5.dp))
+                                    androidx.compose.material3.IconButton(
+                                        onClick = { searchPlace() },
+                                        enabled = !searching,
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFF087FE5))
+                                    ) {
+                                        Text(
+                                            if (searching) "…" else "⌕",
+                                            color = Color.White,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            if (searchMessage.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color.White.copy(alpha = 0.96f),
+                                    shadowElevation = 3.dp
+                                ) {
+                                    Text(
+                                        searchMessage,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        color = Color(0xFF475569),
+                                        fontSize = 10.sp,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
+                        }
+
+                        // Horus wordmark sits beside the existing bottom-left information control.
+                        // Keep the native information icon; never draw a duplicate "i".
                         Surface(
                             modifier = Modifier
-                                .align(androidx.compose.ui.AbsoluteAlignment.BottomRight)
+                                .align(androidx.compose.ui.AbsoluteAlignment.BottomLeft)
                                 .navigationBarsPadding()
-                                .padding(
-                                    end = 18.dp,
-                                    bottom = if (remoteConfig.currentLocation) 166.dp else 96.dp
-                                ),
-                            shape = RoundedCornerShape(12.dp),
-                            color = Color.White.copy(alpha = 0.96f),
-                            shadowElevation = 5.dp
+                                .padding(start = 42.dp, bottom = 12.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            color = Color.White.copy(alpha = 0.90f),
+                            shadowElevation = 2.dp
                         ) {
                             Text(
-                                text = "HorusMaps",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                text = "Horus",
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 color = Color(0xFF172033),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.35.sp
                             )
                         }
 
@@ -985,8 +1213,42 @@ class MainActivity : ComponentActivity() {
                                 onSwitchAccount = { email -> switchToAccount(email) },
                                 onLogout = { logoutCurrentAccount() },
                                 onDeleteAccount = { password -> deleteCurrentAccount(password) },
-                                onToggle3D = { enabled -> changeMapMode(enabled) }
+                                onToggle3D = { enabled -> changeMapMode(enabled) },
+                                onOpenDeveloper = {
+                                    showProfile = false
+                                    showDeveloperPortal = true
+                                }
                             )
+                        }
+
+                        AnimatedVisibility(
+                            visible = showDeveloperPortal,
+                            modifier = Modifier.fillMaxSize(),
+                            enter = fadeIn(tween(220)),
+                            exit = fadeOut(tween(180))
+                        ) {
+                            val developerToken = accountEmail?.let { HorusAccountStore.token(accountPrefs, it) }.orEmpty()
+                            if (developerToken.isNotBlank()) {
+                                DeveloperPortalScreen(
+                                    sessionToken = developerToken,
+                                    accountEmail = accountEmail.orEmpty(),
+                                    onBack = { showDeveloperPortal = false }
+                                )
+                            } else {
+                                Surface(Modifier.fillMaxSize(), color = Color(0xFFF4F7FB)) {
+                                    Column(
+                                        Modifier.fillMaxSize().padding(24.dp),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("يلزم تسجيل الدخول لاستخدام منصة المطورين", color = Color(0xFF172B45), fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.height(12.dp))
+                                        Button(onClick = { showDeveloperPortal = false; showWelcomeSheet = true }) {
+                                            Text("العودة")
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         AnimatedVisibility(

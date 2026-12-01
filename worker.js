@@ -9,7 +9,7 @@ const DEFAULT_CONFIG = {
   },
   features: {
     currentLocation: true,
-    search: false,
+    search: true,
     nearbyPlaces: false,
     routing: false,
     categories: false
@@ -18,10 +18,26 @@ const DEFAULT_CONFIG = {
   refresh: { intervalSeconds: 300 }
 };
 
+const DEVELOPER_PLANS = [
+  { planId: "free", name: "FREE", price: "$0 / month", requestLimit: 10000, projectLimit: 1, apiKeyLimit: 3, description: "للتجربة والتطوير الأولي، مع إمكانية اختبار واجهات Horus." },
+  { planId: "starter", name: "STARTER", price: "$15 / month", requestLimit: 50000, projectLimit: 2, apiKeyLimit: 10, description: "للمطورين المستقلين والمشاريع الصغيرة." },
+  { planId: "plus", name: "PLUS", price: "$35 / month", requestLimit: 100000, projectLimit: 3, apiKeyLimit: 20, description: "للتطبيقات الناشئة والاستخدام التجاري المحدود." },
+  { planId: "pro", name: "PRO", price: "$99 / month", requestLimit: 500000, projectLimit: 10, apiKeyLimit: 100, description: "للمنتجات النامية والتكاملات متعددة الخدمات." },
+  { planId: "business", name: "BUSINESS", price: "$249 / month", requestLimit: 2000000, projectLimit: 25, apiKeyLimit: 500, description: "للشركات والمنتجات ذات حركة الاستخدام المرتفعة." },
+  { planId: "enterprise", name: "ENTERPRISE", price: "Custom pricing", requestLimit: 10000000, projectLimit: 100, apiKeyLimit: 2000, description: "حلول مؤسسية مخصصة مع حدود واتفاقية خدمة حسب العقد." }
+];
+
+async function getActiveDeveloperPlan(db, userId) {
+  const row = await db.prepare(
+    "SELECT plan_id FROM developer_subscriptions WHERE user_id = ? AND status = 'active' AND (ends_at IS NULL OR ends_at > ?) ORDER BY created_at DESC LIMIT 1"
+  ).bind(userId, new Date().toISOString()).first();
+  return DEVELOPER_PLANS.find(plan => plan.planId === row?.plan_id) || DEVELOPER_PLANS[0];
+}
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, If-None-Match, Authorization",
+  "Access-Control-Allow-Headers": "Content-Type, If-None-Match, Authorization, X-Horus-API-Key",
   "Access-Control-Max-Age": "86400"
 };
 
@@ -402,6 +418,217 @@ export default {
       } catch (error) {
         console.error("[HorusAuth] Account deletion failed", String(error && error.message || "").slice(0, 200));
         return json({ ok: false, error: "تعذر حذف الحساب الآن." }, 503);
+      }
+    }
+
+
+    // Developer platform: account-scoped projects, one-time API-key issuance and usage metering.
+    if (url.pathname === "/v1/developer/plans" && request.method === "GET") {
+      return json({ ok: true, currency: "USD", billingPeriod: "monthly", plans: DEVELOPER_PLANS });
+    }
+
+    if (url.pathname.startsWith("/v1/developer/") && url.pathname !== "/v1/developer/ping") {
+      if (!env.HORUS_USERS) return json({ ok: false, error: "قاعدة بيانات الحسابات غير متاحة." }, 503);
+      const user = await getAuthenticatedUser(request, env);
+      if (!user) return json({ ok: false, error: "انتهت صلاحية الجلسة. سجل الدخول مرة أخرى." }, 401);
+      const db = env.HORUS_USERS;
+
+      if (url.pathname === "/v1/developer/overview" && request.method === "GET") {
+        try {
+          const activePlan = await getActiveDeveloperPlan(db, user.id);
+          const planId = activePlan.planId;
+          const requestLimit = activePlan.requestLimit;
+          const projectLimit = activePlan.projectLimit;
+          const projectCount = await db.prepare(
+            "SELECT COUNT(*) AS count FROM developer_projects WHERE user_id = ?"
+          ).bind(user.id).first();
+          const keyCount = await db.prepare(
+            "SELECT COUNT(*) AS count FROM developer_api_keys WHERE user_id = ? AND revoked_at IS NULL"
+          ).bind(user.id).first();
+          const usage = await db.prepare(
+            "SELECT COALESCE(SUM(request_count), 0) AS count FROM developer_usage_daily WHERE user_id = ? AND usage_date >= date('now', 'start of month')"
+          ).bind(user.id).first();
+          return json({
+            ok: true,
+            planId,
+            planName: planId.toUpperCase(),
+            requestLimit,
+            projectLimit,
+            apiKeyLimit: activePlan.apiKeyLimit,
+            projects: Number(projectCount?.count || 0),
+            activeKeys: Number(keyCount?.count || 0),
+            requestsUsed: Number(usage?.count || 0)
+          });
+        } catch (error) {
+          console.error("[HorusDeveloper] Overview unavailable", String(error?.message || error).slice(0, 180));
+          return json({ ok: false, code: "DEVELOPER_SCHEMA_NOT_READY", error: "منصة المطورين تحتاج إلى تطبيق تحديث قاعدة البيانات أولًا." }, 503);
+        }
+      }
+
+      if (url.pathname === "/v1/developer/projects" && request.method === "GET") {
+        try {
+          const result = await db.prepare(
+            "SELECT project_id, name, domain, created_at FROM developer_projects WHERE user_id = ? ORDER BY created_at DESC"
+          ).bind(user.id).all();
+          return json({ ok: true, projects: (result.results || []).map(row => ({
+            projectId: row.project_id, name: row.name, domain: row.domain, createdAt: row.created_at
+          })) });
+        } catch (error) {
+          console.error("[HorusDeveloper] Projects unavailable", String(error?.message || error).slice(0, 180));
+          return json({ ok: false, code: "DEVELOPER_SCHEMA_NOT_READY", error: "قاعدة بيانات المطورين لم تُجهّز بعد." }, 503);
+        }
+      }
+
+      if (url.pathname === "/v1/developer/projects" && request.method === "POST") {
+        try {
+          const body = await readJson(request);
+          const name = String(body.name || "").trim();
+          const domain = String(body.domain || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
+          if (name.length < 2 || name.length > 60 || !/^[a-zA-Z0-9][a-zA-Z0-9 _.-]{0,58}[a-zA-Z0-9]$/.test(name)) {
+            return json({ ok: false, error: "اسم المشروع غير صالح." }, 400);
+          }
+          if (domain.length > 253 || !/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) {
+            return json({ ok: false, error: "أدخل نطاقًا صحيحًا مثل example.com." }, 400);
+          }
+          const activePlan = await getActiveDeveloperPlan(db, user.id);
+          const projectLimit = activePlan.projectLimit;
+          const projectId = crypto.randomUUID();
+          const result = await db.prepare(
+            "INSERT INTO developer_projects (project_id, user_id, name, domain) SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM developer_projects WHERE user_id = ?) < ?"
+          ).bind(projectId, user.id, name, domain, user.id, projectLimit).run();
+          if (!result.success || Number(result.meta?.changes || 0) !== 1) {
+            return json({ ok: false, error: "وصلت إلى الحد الأقصى لمشاريع خطتك الحالية." }, 409);
+          }
+          return json({ ok: true, project: { projectId, name, domain } }, 201);
+        } catch (error) {
+          const message = String(error?.message || "");
+          if (message.includes("UNIQUE constraint failed")) return json({ ok: false, error: "يوجد مشروع بنفس الاسم أو النطاق بالفعل." }, 409);
+          console.error("[HorusDeveloper] Project creation failed", message.slice(0, 180));
+          return json({ ok: false, error: "تعذر إنشاء المشروع الآن." }, 503);
+        }
+      }
+
+      if (url.pathname === "/v1/developer/keys" && request.method === "GET") {
+        try {
+          const projectId = String(url.searchParams.get("projectId") || "");
+          const result = await db.prepare(
+            "SELECT key_id, project_id, name, key_prefix, created_at, last_used_at FROM developer_api_keys WHERE user_id = ? AND revoked_at IS NULL AND (? = '' OR project_id = ?) ORDER BY created_at DESC"
+          ).bind(user.id, projectId, projectId).all();
+          return json({ ok: true, keys: (result.results || []).map(row => ({
+            keyId: row.key_id, projectId: row.project_id, name: row.name,
+            prefix: row.key_prefix, createdAt: row.created_at, lastUsedAt: row.last_used_at
+          })) });
+        } catch (error) {
+          console.error("[HorusDeveloper] Keys unavailable", String(error?.message || error).slice(0, 180));
+          return json({ ok: false, code: "DEVELOPER_SCHEMA_NOT_READY", error: "قاعدة بيانات مفاتيح API لم تُجهّز بعد." }, 503);
+        }
+      }
+
+      if (url.pathname === "/v1/developer/keys" && request.method === "POST") {
+        try {
+          const body = await readJson(request);
+          const projectId = String(body.projectId || "");
+          const name = String(body.name || "Default key").trim().slice(0, 60);
+          if (!projectId || !name) return json({ ok: false, error: "بيانات المفتاح غير مكتملة." }, 400);
+          const project = await db.prepare(
+            "SELECT project_id FROM developer_projects WHERE project_id = ? AND user_id = ? LIMIT 1"
+          ).bind(projectId, user.id).first();
+          if (!project) return json({ ok: false, error: "المشروع غير موجود في حسابك." }, 404);
+          const activePlan = await getActiveDeveloperPlan(db, user.id);
+          const keyCount = await db.prepare(
+            "SELECT COUNT(*) AS count FROM developer_api_keys WHERE user_id = ? AND revoked_at IS NULL"
+          ).bind(user.id).first();
+          if (Number(keyCount?.count || 0) >= activePlan.apiKeyLimit) {
+            return json({ ok: false, error: "وصلت إلى الحد الأقصى لمفاتيح API في خطتك الحالية.", planLimit: activePlan.apiKeyLimit }, 409);
+          }
+          const apiKey = "hr_live_" + toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+          const keyHash = await sha256Base64Url(apiKey);
+          const keyId = crypto.randomUUID();
+          await db.prepare(
+            "INSERT INTO developer_api_keys (key_id, project_id, user_id, name, key_prefix, key_hash) VALUES (?, ?, ?, ?, ?, ?)"
+          ).bind(keyId, projectId, user.id, name, apiKey.slice(0, 16), keyHash).run();
+          return json({ ok: true, keyId, apiKey, prefix: apiKey.slice(0, 16), warning: "احفظ المفتاح الآن؛ لن يظهر كاملًا مرة أخرى." }, 201);
+        } catch (error) {
+          console.error("[HorusDeveloper] Key creation failed", String(error?.message || error).slice(0, 180));
+          return json({ ok: false, error: "تعذر إنشاء مفتاح API الآن." }, 503);
+        }
+      }
+
+      if (url.pathname === "/v1/developer/keys/revoke" && request.method === "POST") {
+        try {
+          const body = await readJson(request);
+          const keyId = String(body.keyId || "");
+          if (!keyId) return json({ ok: false, error: "معرّف المفتاح مطلوب." }, 400);
+          const result = await db.prepare(
+            "UPDATE developer_api_keys SET revoked_at = ? WHERE key_id = ? AND user_id = ? AND revoked_at IS NULL"
+          ).bind(new Date().toISOString(), keyId, user.id).run();
+          if (Number(result.meta?.changes || 0) !== 1) return json({ ok: false, error: "المفتاح غير موجود أو تم إلغاؤه بالفعل." }, 404);
+          return json({ ok: true });
+        } catch (error) {
+          console.error("[HorusDeveloper] Key revocation failed", String(error?.message || error).slice(0, 180));
+          return json({ ok: false, error: "تعذر إلغاء المفتاح الآن." }, 503);
+        }
+      }
+
+      if (url.pathname === "/v1/developer/usage" && request.method === "GET") {
+        try {
+          const usage = await db.prepare(
+            "SELECT COALESCE(SUM(request_count), 0) AS count FROM developer_usage_daily WHERE user_id = ? AND usage_date >= date('now', 'start of month')"
+          ).bind(user.id).first();
+          return json({ ok: true, requestsUsed: Number(usage?.count || 0), period: "current_month" });
+        } catch (error) {
+          console.error("[HorusDeveloper] Usage unavailable", String(error?.message || error).slice(0, 180));
+          return json({ ok: false, code: "DEVELOPER_SCHEMA_NOT_READY", error: "إحصائيات الاستخدام غير متاحة قبل تجهيز قاعدة البيانات." }, 503);
+        }
+      }
+
+      if (url.pathname === "/v1/developer/subscribe" && request.method === "POST") {
+        return json({
+          ok: false,
+          code: "PAYMENT_CHECKOUT_NOT_READY",
+          error: "الاشتراكات المدفوعة ستُفتح بعد تجهيز عناوين إيداع منفصلة لكل فاتورة واختبار مطابقة التحويلات. لن نطلب منك إرسال الأموال إلى عنوان مشترك."
+        }, 503);
+      }
+    }
+
+    // A small authenticated endpoint to verify API keys and meter requests.
+    if (url.pathname === "/v1/developer/ping" && request.method === "GET") {
+      try {
+        if (!env.HORUS_USERS) return json({ ok: false, error: "Developer API database unavailable" }, 503);
+        const rawKey = String(request.headers.get("X-Horus-API-Key") || "");
+        if (!/^hr_live_[A-Za-z0-9_-]{40,60}$/.test(rawKey)) {
+          return json({ ok: false, error: "مفتاح API غير صالح." }, 401);
+        }
+        const keyHash = await sha256Base64Url(rawKey);
+        const key = await env.HORUS_USERS.prepare(
+          "SELECT key_id, user_id, project_id FROM developer_api_keys WHERE key_hash = ? AND revoked_at IS NULL LIMIT 1"
+        ).bind(keyHash).first();
+        if (!key) return json({ ok: false, error: "مفتاح API غير صالح أو تم إلغاؤه." }, 401);
+        const activePlan = await getActiveDeveloperPlan(env.HORUS_USERS, key.user_id);
+        const monthUsage = await env.HORUS_USERS.prepare(
+          "SELECT COALESCE(SUM(request_count), 0) AS count FROM developer_usage_daily WHERE user_id = ? AND usage_date >= date('now', 'start of month')"
+        ).bind(key.user_id).first();
+        const used = Number(monthUsage?.count || 0);
+        if (used >= activePlan.requestLimit) {
+          return json({ ok: false, code: "MONTHLY_QUOTA_EXCEEDED", error: "تم استهلاك حصة الطلبات الشهرية في خطتك.", requestsUsed: used, requestLimit: activePlan.requestLimit, upgradeAvailable: true }, 429);
+        }
+        const today = new Date().toISOString().slice(0, 10);
+        const now = new Date().toISOString();
+        const metering = await env.HORUS_USERS.batch([
+          env.HORUS_USERS.prepare(
+            "UPDATE developer_api_keys SET last_used_at = ? WHERE key_id = ? AND revoked_at IS NULL"
+          ).bind(now, key.key_id),
+          env.HORUS_USERS.prepare(
+            "INSERT INTO developer_usage_daily (user_id, project_id, service, usage_date, request_count) SELECT ?, ?, 'developer_ping', ?, 1 WHERE (SELECT COALESCE(SUM(request_count), 0) FROM developer_usage_daily WHERE user_id = ? AND usage_date >= date('now', 'start of month')) < ? ON CONFLICT(user_id, project_id, service, usage_date) DO UPDATE SET request_count = request_count + 1 WHERE (SELECT COALESCE(SUM(request_count), 0) FROM developer_usage_daily WHERE user_id = ? AND usage_date >= date('now', 'start of month')) < ?"
+          ).bind(key.user_id, key.project_id, today, key.user_id, activePlan.requestLimit, key.user_id, activePlan.requestLimit)
+        ]);
+        if (Number(metering?.[1]?.meta?.changes || 0) !== 1) {
+          return json({ ok: false, code: "MONTHLY_QUOTA_EXCEEDED", error: "تم استهلاك حصة الطلبات الشهرية في خطتك.", requestLimit: activePlan.requestLimit, upgradeAvailable: true }, 429);
+        }
+        return json({ ok: true, service: "horus-developer-api", message: "API key verified", requestId: crypto.randomUUID() });
+      } catch (error) {
+        console.error("[HorusDeveloper] API key verification failed", String(error?.message || error).slice(0, 180));
+        return json({ ok: false, error: "Developer API unavailable." }, 503);
       }
     }
 

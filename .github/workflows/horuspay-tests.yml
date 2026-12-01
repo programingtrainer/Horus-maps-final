@@ -1,0 +1,39 @@
+name: HorusPay and Developer API tests
+
+on:
+  pull_request:
+    paths:
+      - "horuspay/**"
+      - "worker.js"
+      - "scripts/**"
+      - ".github/workflows/horuspay-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "horuspay/**"
+      - "worker.js"
+      - "scripts/**"
+      - ".github/workflows/horuspay-tests.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run HorusPay tests
+        run: |
+          node --input-type=module --check < worker.js
+          node --test horuspay/scripts/*.test.mjs scripts/*.test.mjs
