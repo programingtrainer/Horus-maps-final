@@ -6,7 +6,7 @@ const source = await readFile(new URL("../worker.js", import.meta.url), "utf8");
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(source).toString("base64");
 const { default: worker } = await import(moduleUrl);
 
-test("developer plan catalog exposes only the published FREE and PLUS tiers", async () => {
+test("developer plan catalog exposes all published tiers and enforceable limits", async () => {
   const response = await worker.fetch(
     new Request("https://horus.example/v1/developer/plans"),
     {}
@@ -14,12 +14,25 @@ test("developer plan catalog exposes only the published FREE and PLUS tiers", as
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.ok, true);
-  assert.deepEqual(body.plans.map(plan => plan.planId), ["free", "plus"]);
-  assert.equal(body.plans[0].requestLimit, 10000);
-  assert.equal(body.plans[0].projectLimit, 1);
-  assert.equal(body.plans[1].price, "$35 / month");
-  assert.equal(body.plans[1].requestLimit, 100000);
-  assert.equal(body.plans[1].projectLimit, 3);
+  assert.equal(body.currency, "USD");
+  assert.equal(body.billingPeriod, "monthly");
+  assert.deepEqual(body.plans.map(plan => plan.planId), [
+    "free", "starter", "plus", "pro", "business", "enterprise"
+  ]);
+  assert.deepEqual(body.plans.map(plan => plan.requestLimit), [
+    10000, 50000, 100000, 500000, 2000000, 10000000
+  ]);
+  assert.deepEqual(body.plans.map(plan => plan.projectLimit), [
+    1, 2, 3, 10, 25, 100
+  ]);
+  assert.deepEqual(body.plans.map(plan => plan.apiKeyLimit), [
+    3, 10, 20, 100, 500, 2000
+  ]);
+  assert.equal(body.plans[1].price, "$15 / month");
+  assert.equal(body.plans[2].price, "$35 / month");
+  assert.equal(body.plans[3].price, "$99 / month");
+  assert.equal(body.plans[4].price, "$249 / month");
+  assert.equal(body.plans[5].price, "Custom pricing");
 });
 
 test("developer account endpoints require an authenticated session", async () => {
