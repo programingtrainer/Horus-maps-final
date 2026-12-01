@@ -42,3 +42,15 @@ Before accepting customer payments, HorusPay needs unique deposit addresses per 
 - Keep TronGrid API keys as Worker secrets and apply retry/backoff for rate limits and provider failures.
 - Do not use JavaScript floating-point arithmetic for token amounts.
 - The monitor does not sign or broadcast transactions and cannot move funds.
+
+
+## Per-invoice deposit-address architecture
+
+- Decision: assign one unique TRON address to each invoice; keep the existing Trust Wallet address as the company treasury only.
+- Migration: `migrations/0002_deposit_address_pool.sql` creates the public deposit-address pool and links invoices to one address.
+- Design: see `DEPOSIT_ADDRESS_DESIGN.md`.
+- Offline wallet preparation: see `DEPOSIT_WALLET_RUNBOOK.md`.
+- The address pool is not populated yet. The migration is not applied to the production D1 database.
+- Do not use the company's existing Trust Wallet recovery phrase to create customer deposit addresses.
+- Use a dedicated HD deposit wallet, keep recovery/signing material offline, and import public addresses only.
+- The Worker remains watch-only and invoice creation remains disabled until address allocation, full chain reconciliation, payment matching, and security tests are complete.
