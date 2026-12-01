@@ -1,50 +1,44 @@
 # HorusPay
 
-HorusPay is the payment service for the Horus ecosystem. It is isolated from the existing `horus-maps-final` Worker so payment changes cannot regress map, authentication, or user APIs.
+HorusPay is the payment service for the Horus ecosystem. It is isolated from the HorusMaps Worker so payment changes cannot regress map, authentication, or user APIs.
 
-## First planned payment method
+## First payment method
 
 - Asset: USDT
 - Network: TRON mainnet
-- Token standard: TRC-20
+- Standard: TRC-20
 - Official Tether contract: `TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t`
-- Company receiving wallet: configure through the private Worker secret `HORUSPAY_TRON_RECEIVE_ADDRESS`; never commit it to this repository.
-- The Worker now performs Base58Check checksum validation before listing the configured address. This does not prove wallet ownership or control.
+- Company receiving wallet is held in the private Worker secret `HORUSPAY_TRON_RECEIVE_ADDRESS`.
+- TronGrid API key is held in the private Worker secret `TRONGRID_API_KEY`.
+- Never commit API keys, wallet seed phrases, or private keys to this repository.
 
 ## Cloudflare environment
 
 - Worker: `horuspay-api`
 - Worker URL: `https://horuspay-api.horus-egypt-company.workers.dev`
 - Dedicated D1 database: `horuspay-db` (APAC)
-- D1 database ID: `722d10d7-7aff-4e73-96c3-2316c1c585f4`
-- D1 schema has been applied and verified.
-- `HORUSPAY_TRON_RECEIVE_ADDRESS` is configured as a Worker secret.
-- `HORUSPAY_ALLOWED_ORIGIN` is intentionally unset until the approved HorusMaps client origin is confirmed.
+- D1 schema is applied and verified.
+- D1 binding: `HORUSPAY_DB`
+- Cron monitor: every five minutes after deployment.
 
-The Worker is deployed, but the payment system is not live: invoice creation and chain monitoring remain disabled.
-
-## Current foundation milestone
+## Current implementation status
 
 - `GET /health` reports service state.
-- `GET /v1/payment-methods` lists USDT/TRON only when the configured address passes Base58Check validation.
-- `POST /v1/invoices` deliberately returns `501 INVOICE_ENGINE_NOT_READY`.
-- `schema.sql` includes plans, invoices, transfers, chain-sync state, audit events, and subscription entitlements.
-- An invoice address is unique per asset/network. A shared receive address must not be reused for simultaneous customer invoices.
-- No live invoice creation, chain scanning, or subscription activation is enabled.
+- `GET /v1/payment-methods` lists USDT/TRON when the company address passes Base58Check validation.
+- Scheduled monitor queries TronGrid's confirmed TRC-20 account history, filters the official USDT contract and incoming Transfer records, and inserts observations idempotently into `chain_transfers`.
+- Monitor requests use `TRON-PRO-API-KEY`, confirmed-only results, and a maximum page size of 200.
+- `POST /v1/invoices` deliberately remains disabled (501).
+- No subscription is activated by wallet observation.
 
-## TRON monitoring design
+## Important limitation — company wallet observation only
 
-The intended monitor will query the confirmed TRC-20 history endpoint, filter to the official USDT contract, and accept only incoming `Transfer` records whose destination matches an invoice's unique deposit address. It must persist a stable event identity (transaction hash plus event/log index), use pagination and an overlap window, and be idempotent. A transfer to the company wallet alone is not sufficient to identify or pay an invoice.
+The current company wallet is a shared receiving address. The monitor can record confirmed USDT transfers to it, but cannot reliably determine which customer or invoice a transfer belongs to. It therefore stores observed transfers with `invoice_id = NULL` and does not activate subscriptions. A single account-history page is queried per scheduled run; if TronGrid reports another page, the run logs that condition so pagination can be expanded before production use.
 
-TronGrid's indexed APIs are hosted services. Production use requires an API key; quotas and rate limits depend on the current plan and can change. Configure the key as a Worker secret, implement retry/backoff, and monitor provider errors. Do not assume unlimited free production access.
+Before accepting customer payments, HorusPay needs unique deposit addresses per invoice (or another verified payment-allocation design), authenticated invoice creation, amount matching using integer atomic units, expiry and under/overpayment handling, full pagination/reconciliation, and subscription activation only after an exact confirmed match.
 
-## Before accepting real customer payments
+## Security and operations
 
-1. Create a dedicated HorusPay D1 database; never bind HorusPay to a HorusMaps database.
-2. Configure the company public receiving address as a private Worker secret and separately verify wallet control and recovery procedures.
-3. Provision unique deposit addresses for invoices (for example, from a separately secured address pool). Never put seed phrases or private keys in the Worker, D1, GitHub, or ChatGPT.
-4. Implement and test the confirmed TRON monitor, exact token-contract validation, event de-duplication, underpayment/overpayment handling, expired invoices, and reconciliation.
-5. Add authenticated HorusMaps-to-HorusPay service integration. Activate a subscription only after the invoice is conclusively matched and paid.
-6. Add operational alerts, audit review, backups, and applicable business/tax/regulatory review.
-
-Money values must remain integer atomic units or decimal strings; do not use JavaScript floating-point arithmetic for token amounts.
+- Never put a seed phrase or private key in the Worker, D1, GitHub, or ChatGPT.
+- Keep TronGrid API keys as Worker secrets and apply retry/backoff for rate limits and provider failures.
+- Do not use JavaScript floating-point arithmetic for token amounts.
+- The monitor does not sign or broadcast transactions and cannot move funds.
