@@ -103,7 +103,7 @@ private fun installSearchLayers(style: Style) {
         style.addLayer(
             org.maplibre.android.style.layers.LineLayer("horus-search-boundary-layer", "horus-search-boundary")
                 .withProperties(
-                    org.maplibre.android.style.layers.PropertyFactory.lineColor(Color.parseColor("#E5484D")),
+                    org.maplibre.android.style.layers.PropertyFactory.lineColor(android.graphics.Color.parseColor("#E5484D")),
                     org.maplibre.android.style.layers.PropertyFactory.lineWidth(2.4f),
                     org.maplibre.android.style.layers.PropertyFactory.lineJoin("round"),
                     org.maplibre.android.style.layers.PropertyFactory.lineCap("round")
@@ -117,9 +117,9 @@ private fun installSearchLayers(style: Style) {
         style.addLayer(
             org.maplibre.android.style.layers.CircleLayer("horus-search-marker-layer", "horus-search-marker")
                 .withProperties(
-                    org.maplibre.android.style.layers.PropertyFactory.circleColor(Color.parseColor("#087FE5")),
+                    org.maplibre.android.style.layers.PropertyFactory.circleColor(android.graphics.Color.parseColor("#087FE5")),
                     org.maplibre.android.style.layers.PropertyFactory.circleRadius(8f),
-                    org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor(Color.WHITE),
+                    org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
                     org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth(3f)
                 )
         )
@@ -348,7 +348,7 @@ private fun installMapAppearance(context: android.content.Context, style: Style,
                 )
                 setProperties(
                     org.maplibre.android.style.layers.PropertyFactory.fillExtrusionColor(
-                        android.graphics.Color.parseColor("#C7D0DA")
+                        android.graphics.android.graphics.Color.parseColor("#C7D0DA")
                     ),
                     org.maplibre.android.style.layers.PropertyFactory.fillExtrusionHeight(
                         org.maplibre.android.style.expressions.Expression.get("render_height")
