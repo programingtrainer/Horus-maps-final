@@ -99,7 +99,8 @@ fun ProfilePanel(
     onSwitchAccount: (String) -> Unit,
     onLogout: () -> Unit,
     onDeleteAccount: (String) -> Unit,
-    onToggle3D: (Boolean) -> Unit
+    onToggle3D: (Boolean) -> Unit,
+    onOpenDeveloper: () -> Unit
 ) {
     var destination by remember { mutableStateOf(ProfileDestination.PROFILE) }
     var drawerVisible by remember { mutableStateOf(true) }
