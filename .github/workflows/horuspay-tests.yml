@@ -26,4 +26,5 @@ jobs:
         with:
           node-version: "22"
       - name: Run HorusPay tests
-        run: node --test horuspay/scripts/*.test.mjs
+        run: node --input-type=module --check < worker.js
+          node --test horuspay/scripts/*.test.mjs scripts/*.test.mjs

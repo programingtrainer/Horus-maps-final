@@ -417,7 +417,7 @@ export default {
       });
     }
 
-    if (url.pathname.startsWith("/v1/developer/")) {
+    if (url.pathname.startsWith("/v1/developer/") && url.pathname !== "/v1/developer/ping") {
       if (!env.HORUS_USERS) return json({ ok: false, error: "قاعدة بيانات الحسابات غير متاحة." }, 503);
       const user = await getAuthenticatedUser(request, env);
       if (!user) return json({ ok: false, error: "انتهت صلاحية الجلسة. سجل الدخول مرة أخرى." }, 401);

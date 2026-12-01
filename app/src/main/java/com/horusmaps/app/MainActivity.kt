@@ -859,7 +859,7 @@ class MainActivity : ComponentActivity() {
                                 .navigationBarsPadding()
                                 .padding(
                                     start = 14.dp,
-                                    bottom = if (remoteConfig.currentLocation) 166.dp else 96.dp
+                                    bottom = 12.dp
                                 ),
                             shape = RoundedCornerShape(12.dp),
                             color = Color.White.copy(alpha = 0.96f),
