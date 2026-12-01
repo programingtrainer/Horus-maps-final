@@ -184,7 +184,7 @@ fun DeveloperPortalScreen(
     var requestCount by remember { mutableStateOf(0) }
     var projects by remember { mutableStateOf(emptyList<DeveloperProject>()) }
     var keys by remember { mutableStateOf(emptyList<DeveloperKey>()) }
-    var plans by remember { mutableStateOf(emptyList<DeveloperPlan>()) }
+    var plans by remember { mutableStateOf(FALLBACK_DEVELOPER_PLANS) }
     var showProjectDialog by remember { mutableStateOf(false) }
     var projectName by remember { mutableStateOf("") }
     var projectDomain by remember { mutableStateOf("") }
