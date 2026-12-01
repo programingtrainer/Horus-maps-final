@@ -428,6 +428,7 @@ class MainActivity : ComponentActivity() {
                 var showRegistration by remember { mutableStateOf(false) }
                 var showLogin by remember { mutableStateOf(false) }
                 var showProfile by remember { mutableStateOf(false) }
+                var showDeveloperPortal by remember { mutableStateOf(false) }
                 var profileImageUri by remember { mutableStateOf(accountPrefs.getString("profile_image_uri", null)) }
 
                 fun activateAccount(
@@ -851,26 +852,40 @@ class MainActivity : ComponentActivity() {
                             }
                         )
 
-                        // Subtle HorusMaps signature. Native map/source attribution remains enabled.
+                        // Horus signature: bottom-left, beside the map information mark.
                         Surface(
                             modifier = Modifier
-                                .align(androidx.compose.ui.AbsoluteAlignment.BottomRight)
+                                .align(androidx.compose.ui.AbsoluteAlignment.BottomLeft)
                                 .navigationBarsPadding()
                                 .padding(
-                                    end = 18.dp,
+                                    start = 14.dp,
                                     bottom = if (remoteConfig.currentLocation) 166.dp else 96.dp
                                 ),
                             shape = RoundedCornerShape(12.dp),
                             color = Color.White.copy(alpha = 0.96f),
                             shadowElevation = 5.dp
                         ) {
-                            Text(
-                                text = "HorusMaps",
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                color = Color(0xFF172033),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    modifier = Modifier.size(19.dp),
+                                    shape = androidx.compose.foundation.shape.CircleShape,
+                                    color = Color(0xFFEAF3FC)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("i", color = Color(0xFF087FE5), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                }
+                                Text(
+                                    text = "Horus",
+                                    color = Color(0xFF172033),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
 
                         Column(
@@ -985,8 +1000,42 @@ class MainActivity : ComponentActivity() {
                                 onSwitchAccount = { email -> switchToAccount(email) },
                                 onLogout = { logoutCurrentAccount() },
                                 onDeleteAccount = { password -> deleteCurrentAccount(password) },
-                                onToggle3D = { enabled -> changeMapMode(enabled) }
+                                onToggle3D = { enabled -> changeMapMode(enabled) },
+                                onOpenDeveloper = {
+                                    showProfile = false
+                                    showDeveloperPortal = true
+                                }
                             )
+                        }
+
+                        AnimatedVisibility(
+                            visible = showDeveloperPortal,
+                            modifier = Modifier.fillMaxSize(),
+                            enter = fadeIn(tween(220)),
+                            exit = fadeOut(tween(180))
+                        ) {
+                            val developerToken = accountEmail?.let { HorusAccountStore.token(accountPrefs, it) }.orEmpty()
+                            if (developerToken.isNotBlank()) {
+                                DeveloperPortalScreen(
+                                    sessionToken = developerToken,
+                                    accountEmail = accountEmail.orEmpty(),
+                                    onBack = { showDeveloperPortal = false }
+                                )
+                            } else {
+                                Surface(Modifier.fillMaxSize(), color = Color(0xFFF4F7FB)) {
+                                    Column(
+                                        Modifier.fillMaxSize().padding(24.dp),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text("يلزم تسجيل الدخول لاستخدام منصة المطورين", color = Color(0xFF172B45), fontWeight = FontWeight.Bold)
+                                        Spacer(Modifier.height(12.dp))
+                                        Button(onClick = { showDeveloperPortal = false; showWelcomeSheet = true }) {
+                                            Text("العودة")
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         AnimatedVisibility(
