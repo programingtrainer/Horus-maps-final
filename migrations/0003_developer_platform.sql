@@ -48,7 +48,7 @@ CREATE INDEX IF NOT EXISTS idx_developer_usage_user_date
 CREATE TABLE IF NOT EXISTS developer_subscriptions (
   subscription_id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL,
-  plan_id TEXT NOT NULL CHECK (plan_id IN ('free', 'plus')),
+  plan_id TEXT NOT NULL CHECK (plan_id IN ('free', 'starter', 'plus', 'pro', 'business', 'enterprise')),
   status TEXT NOT NULL CHECK (status IN ('active', 'pending', 'cancelled', 'expired')),
   starts_at TEXT NOT NULL,
   ends_at TEXT,
