@@ -474,11 +474,11 @@ export default {
         try {
           const body = await readJson(request);
           const name = String(body.name || "").trim();
-          const domain = String(body.domain || "").trim().toLowerCase().replace(/^https?:\\/\\//, "").replace(/\\/$/, "");
+          const domain = String(body.domain || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/$/, "");
           if (name.length < 2 || name.length > 60 || !/^[a-zA-Z0-9][a-zA-Z0-9 _.-]{0,58}[a-zA-Z0-9]$/.test(name)) {
             return json({ ok: false, error: "اسم المشروع غير صالح." }, 400);
           }
-          if (domain.length > 253 || !/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/.test(domain)) {
+          if (domain.length > 253 || !/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(domain)) {
             return json({ ok: false, error: "أدخل نطاقًا صحيحًا مثل example.com." }, 400);
           }
           const subscription = await db.prepare(

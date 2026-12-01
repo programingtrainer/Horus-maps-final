@@ -1,9 +1,11 @@
-name: HorusPay tests
+name: HorusPay and Developer API tests
 
 on:
   pull_request:
     paths:
       - "horuspay/**"
+      - "worker.js"
+      - "scripts/**"
       - ".github/workflows/horuspay-tests.yml"
   push:
     branches:
@@ -26,5 +28,6 @@ jobs:
         with:
           node-version: "22"
       - name: Run HorusPay tests
-        run: node --input-type=module --check < worker.js
+        run: |
+          node --input-type=module --check < worker.js
           node --test horuspay/scripts/*.test.mjs scripts/*.test.mjs
