@@ -58,5 +58,5 @@ Before accepting customer payments, HorusPay needs unique deposit addresses per 
 - The Worker remains watch-only and invoice creation remains disabled until address allocation, full chain reconciliation, payment matching, and security tests are complete.
 
 - Local-only SQL generator: `scripts/build-address-pool-sql.mjs`. It accepts one wallet-cli JSON result per line, validates Base58Check addresses, expected derivation paths, contiguous indexes, duplicate addresses, and rejects secret-bearing fields.
-- Validator tests: run `node --test horuspay/scripts/build-address-pool-sql.test.mjs` from the repository root. The test suite covers valid output and invalid/secret input rejection.
+- Tests: run `node --test horuspay/scripts/*.test.mjs` from the repository root. The suites cover address-pool validation and resumable TRON pagination.
 - The generated SQL is a review artifact only. Do not execute it against Production D1 until the address pool has been independently restored and the import reviewed.
